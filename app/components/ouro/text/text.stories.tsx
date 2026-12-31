@@ -66,7 +66,11 @@ const description =
 export const TruncateAndClamp: Story = {
   render: () => (
     <Surface>
-      <div style={{ display: "grid", gap: 12, maxWidth: 320 }}>
+      <div
+        data-ouro-allow="narrow-text"
+        data-ouro-allow-why="The column is 320px on purpose: truncate and lines need a narrow box to cut the text."
+        style={{ display: "grid", gap: 12, maxWidth: 320 }}
+      >
         <Text size="sm" tone="muted">
           truncate
         </Text>

@@ -56,7 +56,7 @@ export interface StackOwnProps {
    */
   as?: LayoutElement | (string & { 'Use div, section, ul, ol, nav, header, footer, main, aside, form or fieldset': never }) | undefined;
   /**
-   * Layout only: margins, width, grid placement (`mt-4`, `max-w-md`). Appearance classes
+   * Layout only: margins, width, grid placement (`mt-4`, `w-full`). Appearance classes
    * warn in development: a Stack has no look; use `Card` for a surface. So do the flex
    * classes the props own: use `gap`, `align` and `justify`, not `gap-*`, `items-*` or
    * `justify-*`, and `<Row>`, not `flex-row`.

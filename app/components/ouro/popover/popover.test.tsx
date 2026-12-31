@@ -19,6 +19,7 @@ import {
 } from "~/components/ouro/popover/popover-parts";
 import { Sheet } from "~/components/ouro/sheet/sheet";
 import { act } from "~/lib/ouro/testing/act";
+import { contrastRatio } from "~/lib/ouro/testing/color";
 import { pressDuringScroll } from "~/lib/ouro/testing/press";
 import { pressTab } from "~/lib/ouro/testing/tab";
 import { expectFirstFramesInPlace, placeFarBelow, recordPopupFrames } from "~/lib/ouro/testing/popup-frames";
@@ -1582,6 +1583,24 @@ describe("Popover glass", () => {
     await userEvent.click(trigger());
     await settled();
   };
+
+  it("keeps its content readable in light and dark", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    await commands.emulateMedia({ contrast: "more" });
+    try {
+      await open({ glass: true });
+      const panel = popoverPopup()!;
+      const content = panel.querySelector<HTMLElement>("p")!;
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        expect(contrastRatio(getComputedStyle(content).color, getComputedStyle(panel).backgroundColor), dark ? "dark" : "light").toBeGreaterThanOrEqual(4.5);
+        expect(getComputedStyle(panel).backdropFilter).toBe("none");
+      }
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+      await commands.emulateMedia({ contrast: "no-preference" });
+    }
+  });
 
   it("draws a blurred, tinted surface with a shadow and is marked as glass", async () => {
     await open({ glass: true });

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type JSX, type ReactElement, type ReactNode, type RefObject } from "react";
 import { devWarn } from "~/lib/ouro/dev";
-import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { checkOpenMode, type TriggerOrOpen } from "~/lib/ouro/open-mode";
+import { returnFocusTo } from "~/lib/ouro/return-focus";
 import { toneWarning } from "~/lib/ouro/tones";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Button } from "~/components/ouro/button/button";
@@ -52,7 +52,11 @@ export interface ConfirmDialogBaseProps {
    * (Cancel, Escape, or your app setting `open` to false) returns focus to the trigger,
    * even after an earlier confirm. When `onConfirm` removes the trigger,
    * point this at what replaces it (give a heading `tabIndex={-1}`):
-   * `finalFocus={headingRef}`.
+   * `finalFocus={headingRef}`. It can be something the action first shows, such as an
+   * Alert (with `tabIndex={-1}` too) that says the recipe is deleted, even when your
+   * new screen replaces the one this dialog is on. Show that screen before `onConfirm`
+   * finishes, and not in `startTransition`, which draws it after this dialog has closed.
+   * @claim "It can be something the action first shows" registry/ouro/components/ouro/dialog/confirm-dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/confirm-dialog.test.tsx::ConfirmDialog > when a new screen replaces the one the dialog is on > moves focus to a finalFocus target the action first shows %s)
    */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 
@@ -198,17 +202,38 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
   // `finalFocus`; Cancel and Escape leave the trigger in place, so focus returns to it.
   const confirmed = useRef(false);
 
+  // An action can replace the screen this dialog is on. React removes the dialog before it fills
+  // the new screen's refs, so the popup asks for `finalFocus` too early; ask again once they are filled.
+  // Set only from a confirm until the dialog closes or the action fails: after that the screen is the person's.
+  const replaced = useRef<typeof finalFocus>(undefined);
+  useEffect(() => {
+    // The app can pass another target while the action runs.
+    if (replaced.current) replaced.current = finalFocus;
+  });
+  useEffect(
+    () => () => {
+      const target = replaced.current;
+      // A microtask, so it runs after the one in which the removed popup returns focus.
+      if (target) queueMicrotask(() => returnFocusTo(target.current)?.focus());
+    },
+    // Stryker disable next-line ArrayDeclaration: a list whose one value never changes also runs the cleanup only on removal.
+    [],
+  );
+
   const controlled = open !== undefined;
   const shown = controlled ? open : ownOpen;
   // Every open starts unconfirmed, however it opened. An app that sets `open` itself
   // never calls setOpen, so without this a close the app makes after reopening a
   // confirmed dialog would still send focus to `finalFocus`.
   useEffect(() => {
+    replaced.current = undefined;
     if (shown) confirmed.current = false;
   }, [shown]);
 
   const setOpen = (next: boolean, afterConfirm = false) => {
     confirmed.current = afterConfirm;
+    // Cancel can remove the dialog in the same render, before the effect above clears this.
+    if (!afterConfirm) replaced.current = undefined;
     attempt.current++;
     setPending(false);
     if (controlled) onOpenChange!(next);
@@ -216,6 +241,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
   };
 
   const confirm = () => {
+    replaced.current = finalFocus;
     let result: void | Promise<void>;
     try {
       result = onConfirm();
@@ -237,7 +263,10 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
         // A rejection from an attempt the user already left (Cancel, Escape, a newer
         // confirm) must not clear a newer confirm's busy state; it is still reported.
         const stale = attempt.current !== current;
-        if (!stale) setPending(false);
+        if (!stale) {
+          replaced.current = undefined;
+          setPending(false);
+        }
         /* istanbul ignore else @preserve -- the else path exists only in production bundles; scripts/dev-strip.test.mjs covers it */
         if (process.env.NODE_ENV !== "production") {
           const message = error instanceof Error ? error.message : String(error);
@@ -270,7 +299,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): JSX.Element {
           >
             <div data-slot="confirm-dialog-header" data-ouro-dialog-header="" className="box-border grid shrink-0 gap-1 px-5 pt-5 pb-2">
               <DialogTitle>{title}</DialogTitle>
-              {description !== undefined && <DialogDescription>{holdLastWords(description)}</DialogDescription>}
+              {description !== undefined && <DialogDescription>{description}</DialogDescription>}
             </div>
             <DialogFooter>
               <DialogClose

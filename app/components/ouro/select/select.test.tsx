@@ -507,6 +507,26 @@ describe("Select", () => {
     expect(document.querySelector('[data-ouro="select-backdrop"]')).toBeNull();
   });
 
+  it.each(["0.375rem", "1rem"])("keeps an option inside the popup's corner with a %s theme radius", async (radius) => {
+    const rootStyle = document.documentElement.style;
+    const previousRadius = rootStyle.getPropertyValue("--radius");
+    rootStyle.setProperty("--radius", radius);
+    try {
+      const { trigger } = await render(<Select label="Course" options={courses} />);
+      await open(trigger);
+      const [item, list] = [option("Main").element() as HTMLElement, popup()!];
+      // Layout widths, which the popup's opening scale leaves alone.
+      const inset = (list.offsetWidth - item.offsetWidth) / 2;
+      const outer = parseFloat(getComputedStyle(list).borderTopLeftRadius);
+      const inner = parseFloat(getComputedStyle(item).borderTopLeftRadius);
+      expect(inset).toBeGreaterThan(0);
+      expect(inner).toBeCloseTo(Math.max(0, outer - inset), 1);
+    } finally {
+      if (previousRadius) rootStyle.setProperty("--radius", previousRadius);
+      else rootStyle.removeProperty("--radius");
+    }
+  });
+
   it("stops a form submit while required and empty, and focuses the trigger", async () => {
     const submitted = vi.fn((event: FormEvent) => event.preventDefault());
     const { trigger } = await render(

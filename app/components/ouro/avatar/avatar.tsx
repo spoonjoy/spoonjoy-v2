@@ -825,7 +825,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
           ))
         ) : shimmers ? (
           // The avatar's own box and corners, so it is the avatar's exact shape; the presence dot stays whole outside it.
-          <Skeleton className="size-full [border-radius:inherit]" />
+          <Skeleton className="size-full" style={{ borderRadius: "inherit", clipPath: "none" }} />
         ) : (
           iconShown && glyph
         )}

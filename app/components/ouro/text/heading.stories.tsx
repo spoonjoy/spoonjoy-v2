@@ -69,7 +69,7 @@ export const Display: Story = {
         size="display"
         style={{ maxWidth: "16ch" }}
         data-ouro-allow="narrow-heading"
-        data-ouro-allow-why="The headline is held to 16ch on purpose, to show it wrap onto two balanced lines."
+        data-ouro-allow-why="The headline is held to 16ch on purpose, to show it wrap onto two lines."
       >
         Dinner, sorted before you get home.
       </Heading>

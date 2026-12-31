@@ -87,6 +87,14 @@ afterEach(async () => {
 });
 
 describe("ComposedSurface", () => {
+  it("does not draw a screen part registered in the card renderer map", async () => {
+    const draw = vi.fn(() => <button data-test-harness>Screen control</button>);
+    const host = await render(<ComposedSurface {...props({ tree: node("screen", "Screen.Button", { label: "Screen control" }), components: { "Screen.Button": draw } })} />);
+    expect(draw).not.toHaveBeenCalled();
+    expect(host.querySelector("button")).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Screen.Button is a screen part, not an agent card component. Fix: Use OuroScreen"));
+  });
+
   it("draws a tree built in code, which core's validator accepts, with HX components", async () => {
     expect(validateTree(catalog, tree)).toEqual([]);
     const host = await render(<ComposedSurface {...props()} className="max-w-md" />);

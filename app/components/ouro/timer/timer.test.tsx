@@ -90,6 +90,11 @@ afterEach(async () => {
 });
 
 describe("Timer", () => {
+  it("lets a ring's long caption flow without balancing its lines", async () => {
+    const { caption } = await render(<Timer label="Rice" duration={900} variant="ring" hint="Start the timer when the water begins to boil" />);
+    expect(getComputedStyle(caption()).getPropertyValue("text-wrap-style")).not.toBe("balance");
+  });
+
   it("keeps its fixed sizes at a compact --spacing", async () => {
     const { timer } = await render(<Timer label="Pasta" duration={600} variant="ring" />);
     const dial = () => getComputedStyle(timer().querySelector<HTMLElement>("[data-ouro-timer-ring]")!.parentElement!);

@@ -1,8 +1,28 @@
 import { expect, test } from "../ouro-fixtures";
-import { openStory, settledBox, slowDrag } from "./story";
+import { closesWithHeldKey, openStory, settledBox, slowDrag } from "./story";
 
 test.describe("on a desktop", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("stays closed when the Enter that pressed Close is held down, and opens at a fresh press", async ({ page }) => {
+    await openStory(page, "overlays-dialog--playground");
+    const trigger = page.getByRole("button", { name: "Edit", includeHidden: true }).first();
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Edit recipe" });
+    await dialog.getByRole("button", { name: "Close" }).focus();
+    await closesWithHeldKey(page, "Enter", dialog, trigger);
+  });
+
+  test("an app's own button leaves it closed when the Enter that pressed Close is held down, and opens it at a fresh press", async ({ page }) => {
+    await openStory(page, "overlays-dialog--controlled");
+    const opener = page.getByRole("button", { name: "Open", includeHidden: true });
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Controlled" });
+    await dialog.getByRole("button", { name: "Close" }).focus();
+    await closesWithHeldKey(page, "Enter", dialog, opener);
+  });
 
   test("opens centered, edits a field, and closes with Escape", async ({ page }) => {
     await openStory(page, "overlays-dialog--playground");

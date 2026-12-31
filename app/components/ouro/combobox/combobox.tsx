@@ -1234,7 +1234,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
       render={(chip) => <div {...chip} aria-readonly={undefined} onKeyDown={sheet ? undefined : chip.onKeyDown} />}
     >
       {option.media != null && (
-        <div data-slot="combobox-chip-media" data-ouro-combobox-chip-media="" className="-ms-1 flex shrink-0">
+        <div data-slot="combobox-chip-media" data-ouro-combobox-chip-media="" className="-ms-1 flex shrink-0 has-[.size-ouro-6:is([data-shape=circle],[data-shape=group])]:ms-[calc((var(--ouro-chip-h)-var(--ouro-size-6))/2-var(--spacing)*2)]">
           {option.media}
         </div>
       )}

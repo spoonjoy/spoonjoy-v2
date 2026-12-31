@@ -36,6 +36,7 @@ export const Destructive: Story = {
 /** A rejected `onConfirm` keeps the confirmation open, so the user can retry or cancel. */
 export const FailingAction: Story = {
   name: "Failing action",
+  parameters: { conformance: { logs: { Leave: `onConfirm rejected with "You're offline.", so the dialog stayed open` } } },
   render: function Render() {
     const [error, setError] = useState<string>();
     return (

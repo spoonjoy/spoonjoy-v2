@@ -526,6 +526,24 @@ describe("Toggle under forced colours", () => {
     }
   });
 
+  it("tints a pressed plain toggle's border with its fill on hover, leaving no plain Highlight ring", async () => {
+    try {
+      const { host } = await render(<Toggle label="On" defaultPressed />);
+      await commands.emulateMedia({ forcedColors: "active" });
+      const toggle = host.querySelector<HTMLElement>('[data-ouro="toggle"]')!;
+      const probe = document.body.appendChild(document.createElement("span"));
+      probe.style.cssText = "background-color: Highlight";
+      const highlight = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      await expect.poll(() => getComputedStyle(toggle).borderTopColor).toBe(highlight);
+      await userEvent.hover(toggle);
+      await expect.poll(() => getComputedStyle(toggle).backgroundImage).not.toBe("none");
+      await expect.poll(() => getComputedStyle(toggle).borderTopColor).not.toBe(highlight);
+    } finally {
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
+  });
+
   it("draws no border on an unpressed plain toggle at rest, and keeps the Highlight border once pressed (#3098)", async () => {
     try {
       const { host } = await render(

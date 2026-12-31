@@ -17,6 +17,7 @@ import {
   type ReactElement,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   type TouchEvent,
 } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
@@ -484,6 +485,30 @@ function hideGuards(element: HTMLElement | null): () => void {
   return () => observer.disconnect();
 }
 
+/**
+ * Hides the Base UI focus guards of the menu in this positioner from screen readers as they take a role: the pair around
+ * its popup, and, in the app's own markup, the pair around its trigger and the pair around the element that owns its
+ * portal. Tab still stops on them.
+ */
+function hideOwnGuards(positioner: HTMLElement, trigger: RefObject<HTMLElement | null>): () => void {
+  const { id } = positioner.closest('[data-ouro="menu-portal"]')!;
+  const guards = (sibling: Element | null) => sibling !== null && (sibling === trigger.current || sibling.getAttribute("aria-owns") === id);
+  const hide = (element: Element) => {
+    if (!element.matches("[data-base-ui-focus-guard][role]")) return;
+    if (!positioner.contains(element) && !guards(element.previousElementSibling) && !guards(element.nextElementSibling)) return;
+    element.removeAttribute("role");
+    element.setAttribute("aria-hidden", "true");
+  };
+  // The trigger's guards mount as the menu opens, before the positioner, so they can have their role by now.
+  positioner.ownerDocument.querySelectorAll("[data-base-ui-focus-guard]").forEach(hide);
+  const observer = new MutationObserver((records) => {
+    for (const { target } of records) hide(target as Element);
+  });
+  observer.observe(positioner.ownerDocument, { subtree: true, attributeFilter: ["role"] });
+  // Stryker disable next-line ArrowFunction: once the positioner has left the page, its menu has no guards left to hide.
+  return () => observer.disconnect();
+}
+
 /** The portal, positioner and popup of a menu or submenu, beside its trigger or as a phone sheet. */
 function MenuSurface({
   sheet,
@@ -499,6 +524,7 @@ function MenuSurface({
   label,
   open,
   finalFocus,
+  trigger,
   collisionBoundary,
   collisionPadding = 8,
 }: {
@@ -522,6 +548,8 @@ function MenuSurface({
   open?: boolean | undefined;
   /** An anchored menu's focus on closing. */
   finalFocus?: (() => HTMLElement | boolean) | undefined;
+  /** The button that opens a dropdown, which has focus guards of its own. Other menus leave the ref empty. */
+  trigger: RefObject<HTMLElement | null>;
   /** See {@link MenuBaseProps.collisionBoundary} and {@link MenuBaseProps.collisionPadding}. */
   collisionBoundary?: MenuBaseProps["collisionBoundary"];
   collisionPadding?: MenuBaseProps["collisionPadding"];
@@ -545,21 +573,26 @@ function MenuSurface({
   // them. The group Base UI puts between them owns the popup (aria-owns), so a submenu is read right after its trigger.
   // A bar's menu has that group emptied: while the bar owned the popup, VoiceOver's cursor was left outside the page and
   // could not reach the items (issue #666).
-  // The guards inside a dropdown's popup are left as buttons, so VoiceOver's cursor still moves focus into and out of it,
-  // and so are those beside its trigger, which sits in no container that limits its children. The ones inside a submenu's
-  // popup or a bar menu's are hidden. Past a submenu's last item the cursor met one, said only "button", and was sent on
-  // through every guard to the page, which closed the parent menu too (issue #666). Before a bar menu's first item it met
-  // one that sent the focus to the menu's trigger, and VoiceOver's cursor was left outside the page (issue #7618). Without
-  // them, on a Mac, it stays among the menus' items, and Escape closes the menu.
+  // The guards around every menu's items are hidden too, and a dropdown's four beside its trigger. Past a submenu's last item
+  // the cursor met one, said only "button", and was sent on through every guard to the page, which closed the parent menu
+  // too (issue #666). Before a bar menu's first item it met one that sent the focus to the menu's trigger, and VoiceOver's
+  // cursor was left outside the page (issue #7618). On macOS 15 VoiceOver's cursor is still on the trigger as a dropdown
+  // opens, and its first move closed the menu: either guard around the trigger does that (issue #3839). Without them, on a
+  // Mac, it stays among the menus' items, and Escape closes the menu.
   const inMenu = useContext(MenuContext) !== null;
   const inBar = useContext(MenuBarContext);
   const inside = inMenu || inBar;
+  const hidePositionerGuards = useCallback(
+    (element: HTMLElement | null) => hideOwnGuards(element!, trigger),
+    // Stryker disable next-line ArrayDeclaration: a mounted menu keeps its trigger's ref.
+    [trigger],
+  );
   const surface = (
     <BaseMenu.Portal data-slot="menu-portal" {...portal} data-ouro="menu-portal" className={floatingPortalClass}>
       <PortalScope>
         {sheet && <BaseMenu.Backdrop data-slot="menu-overlay" data-ouro="menu-backdrop" className={menuBackdropClass} />}
         <Positioner
-          ref={inside ? hideGuards : undefined}
+          ref={hidePositionerGuards}
           data-slot="menu-positioner"
           data-ouro="menu-positioner"
           className={sheet ? menuSheetPositionerClass : menuPositionerClass}
@@ -822,6 +855,7 @@ export function Menu(props: MenuProps): JSX.Element {
           label={ariaLabel}
           open={isShown}
           finalFocus={finalFocus}
+          trigger={triggerRef}
           collisionBoundary={collisionBoundary}
           collisionPadding={collisionPadding}
         >
@@ -848,7 +882,7 @@ export function Menu(props: MenuProps): JSX.Element {
           onTouchEnd={pressing(false)}
           onTouchCancel={pressing(false)}
         />
-        <MenuSurface sheet={false} context className={className}>
+        <MenuSurface sheet={false} context trigger={triggerRef} className={className}>
           {body}
         </MenuSurface>
       </ContextMenu.Root>
@@ -874,6 +908,7 @@ export function Menu(props: MenuProps): JSX.Element {
         className={className}
         closeLabel={closeLabel}
         finalFocus={backToTrigger}
+        trigger={triggerRef}
         collisionBoundary={collisionBoundary}
           collisionPadding={collisionPadding}
       >
@@ -1335,6 +1370,8 @@ export interface MenuSubProps {
  */
 export function MenuSub({ label, icon, children, disabled, backLabel = "Back" }: MenuSubProps): JSX.Element {
   const { sheet } = useMenuPart("MenuSub");
+  // Its item's guards are in the parent menu, which hides them.
+  const noTrigger = useRef<HTMLElement | null>(null);
   // Owned here, so the Back item can close only this submenu.
   const [open, setOpen] = useState(false);
   // Once the submenu closes other than by the pointer leaving (the left arrow, Escape, a press), a pointer resting on its item
@@ -1384,7 +1421,7 @@ export function MenuSub({ label, icon, children, disabled, backLabel = "Back" }:
         </span>
         <ChevronIcon />
       </BaseMenu.SubmenuTrigger>
-      <MenuSurface sheet={sheet} context={false}>
+      <MenuSurface sheet={sheet} context={false} trigger={noTrigger}>
         {sheet && (
           <BaseMenu.Item data-slot="menu-sub-back" data-ouro-menu-back="" data-ouro-control="menu" data-ouro-part="back" className={menuItemClass} closeOnClick={false} onClick={() => setOpen(false)}>
             <ChevronIcon back />

@@ -406,7 +406,7 @@ export function DialogTitle({ visuallyHidden, ...props }: DialogTitleProps): JSX
       className={
         visuallyHidden
           ? "sr-only"
-          : "m-0 font-[family-name:var(--font-heading,inherit)] text-lg leading-6 font-semibold text-balance text-popover-foreground"
+          : "m-0 font-[family-name:var(--font-heading,inherit)] text-lg leading-6 font-semibold text-popover-foreground"
       }
     />
   );
@@ -420,7 +420,7 @@ export function DialogDescription(props: Omit<BaseDialog.Description.Props, "cla
       data-slot="dialog-description"
       {...props}
       data-ouro-dialog-description=""
-      className="m-0 text-sm leading-5 text-pretty text-muted-foreground"
+      className="m-0 text-sm leading-5 text-muted-foreground"
     />
   );
 }

@@ -653,6 +653,40 @@ describe("Card with href", () => {
     expect(getComputedStyle(card).outlineStyle).toBe("solid");
   });
 
+  it("keeps a linked card's focus ring visible beside its media", async () => {
+    const { card, host } = await render(
+      <Card href="#guide" title="Braising" media={<AspectRatio ratio={4 / 3}><img src={pixel} alt="" style={{ background: "blue" }} /></AspectRatio>} zoomMedia />,
+    );
+    host.style.setProperty("--ring", "rgb(255 0 0)");
+    await pressTab();
+    expect(document.activeElement).toBe(card.querySelector("[data-card-link]"));
+    const image = new Image();
+    image.src = `data:image/png;base64,${await page.screenshot({ save: false, element: card, animations: "disabled" })}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const box = card.getBoundingClientRect();
+    const media = card.querySelector<HTMLElement>('[data-slot="card-media"]')!.getBoundingClientRect();
+    const x = Math.floor(image.width / box.width);
+    const y = Math.floor((media.top + media.height / 2 - box.top) * image.height / box.height);
+    expect([...context.getImageData(x, y, 1, 1).data.slice(0, 3)]).toEqual([255, 0, 0]);
+    expect([...context.getImageData(x * 2, y, 1, 1).data.slice(0, 3)]).toEqual([0, 0, 255]);
+    expect([...context.getImageData(Math.floor(image.width / 2), Math.floor(image.height / box.height), 1, 1).data.slice(0, 3)]).toEqual([255, 0, 0]);
+    expect([...context.getImageData(image.width - x - 1, y, 1, 1).data.slice(0, 3)]).toEqual([255, 0, 0]);
+  });
+
+  it("draws a second focus ring only on a linked card with media, over its border when it has one", async () => {
+    const media = <img src={pixel} alt="" />;
+    const layer = async (card: ReactNode) => getComputedStyle((await render(card)).card, "::after");
+    expect((await layer(<Card title="Braising" media={media} />)).content).toBe("none");
+    expect((await layer(<Card href="#guide" title="Braising" />)).content).toBe("none");
+    expect((await layer(<Card variant="plain" href="#guide" title="Braising" media={media} />)).top).toBe("0px");
+    expect((await layer(<Card variant="outline" href="#guide" title="Braising" media={media} />)).top).toBe("-1px");
+  });
+
   it("draws the focus ring above a rising glass band", async () => {
     const { card, host } = await render(
       <Card href="#guide" title="Braising" description="Low heat" media={<AspectRatio ratio={4 / 3}><img src={pixel} alt="" /></AspectRatio>} revealDescription="rise" />,

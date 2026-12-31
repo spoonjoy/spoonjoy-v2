@@ -115,10 +115,10 @@ export const InAChatBubble: Story = {
   render: () => (
     <Page>
       <div
+        className="rounded-[calc(var(--radius-ouro-xl)+var(--spacing)*3)]"
         style={{
           background: "var(--secondary)",
           color: "var(--secondary-foreground)",
-          borderRadius: "var(--radius-ouro-2xl)",
           padding: 12,
           maxWidth: 320,
           display: "grid",

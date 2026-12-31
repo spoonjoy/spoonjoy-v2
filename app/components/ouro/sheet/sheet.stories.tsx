@@ -248,7 +248,7 @@ export const NonModal: Story = {
         <span style={caption}>Preview</span>
         <div style={{ display: "grid", gap: 8, padding: 16, borderRadius: 12, border: "1px solid var(--border)" }}>
           <p style={{ ...body, fontWeight: 600 }}>Shakshuka for two</p>
-          <p style={{ ...body, color: "var(--muted-foreground)", textWrap: "pretty" }}>Eggs poached in a spiced tomato sauce, ready in 25 minutes.</p>
+          <p style={{ ...body, color: "var(--muted-foreground)" }}>Eggs poached in a spiced tomato sauce, ready in 25 minutes.</p>
           <span style={{ height: 8, borderRadius: 4, background: look.color }} />
         </div>
         <div style={row}>

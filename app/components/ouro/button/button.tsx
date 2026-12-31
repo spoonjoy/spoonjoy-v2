@@ -307,25 +307,25 @@ const glass =
 // class below: both formulas are byte for byte Badge's, so a page that renders both
 // shares one pair of generated rules instead of one pair per tone per component.
 const softToneClass =
-  "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--ouro-tone)_10%,transparent)] text-[color-mix(in_oklab,var(--ouro-tone)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]";
+  "bdt [--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--ouro-tone)_10%,transparent)] text-[color-mix(in_oklab,var(--ouro-tone)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]";
 const outlineToneClass = "bdw";
 const looks = {
   solid: {
     primary:
-      "[--ouro-bd:transparent] [--ouro-bg:var(--ouro-action,var(--primary))] text-(--ouro-action-foreground,var(--primary-foreground)) " +
+      "bdt [--ouro-bd:transparent] [--ouro-bg:var(--ouro-action,var(--primary))] text-(--ouro-action-foreground,var(--primary-foreground)) " +
       "not-data-disabled:not-active:pointer-fine:hover:[--ouro-bg:var(--ouro-action-hover,var(--ouro-action,var(--primary)))] " +
       "not-data-disabled:active:[--ouro-bg:var(--ouro-action-active,var(--ouro-action,var(--primary)))] " +
       "data-disabled:[--ouro-bg:var(--ouro-action-disabled,var(--ouro-action,var(--primary)))] " +
       "data-disabled:text-(--ouro-action-disabled-foreground,var(--ouro-action-foreground,var(--primary-foreground))) " +
       "disabled:opacity-(--ouro-action-disabled-opacity,0.5) data-ouro-off:opacity-(--ouro-action-disabled-opacity,0.5)",
-    secondary: "[--ouro-bd:transparent] [--ouro-bg:var(--secondary)] text-secondary-foreground",
-    destructive: "[--ouro-bd:transparent] [--ouro-bg:var(--destructive)] text-destructive-foreground",
-    success: "[--ouro-bd:transparent] [--ouro-bg:var(--success)] text-success-foreground",
-    warning: "[--ouro-bd:transparent] [--ouro-bg:var(--warning)] text-warning-foreground",
+    secondary: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--secondary)] text-secondary-foreground",
+    destructive: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--destructive)] text-destructive-foreground",
+    success: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--success)] text-success-foreground",
+    warning: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--warning)] text-warning-foreground",
   },
   soft: {
     primary: `${softToneClass} [--ouro-tone:var(--primary)]`,
-    secondary: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--secondary)_50%,transparent)] text-secondary-foreground contrast-more:[--ouro-bd:currentColor]",
+    secondary: "bdt [--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--secondary)_50%,transparent)] text-secondary-foreground contrast-more:[--ouro-bd:currentColor]",
     destructive: `${softToneClass} [--ouro-tone:var(--destructive)]`,
     success: `${softToneClass} [--ouro-tone:var(--success)]`,
     warning: `${softToneClass} [--ouro-tone:var(--warning)]`,
@@ -338,11 +338,11 @@ const looks = {
     warning: `${outlineToneClass} [--ouro-tone:var(--warning)] text-warning`,
   },
   plain: {
-    primary: "[--ouro-bd:transparent] [--ouro-bg:transparent] text-primary",
-    secondary: "[--ouro-bd:transparent] [--ouro-bg:transparent] text-foreground",
-    destructive: "[--ouro-bd:transparent] [--ouro-bg:transparent] text-destructive",
-    success: "[--ouro-bd:transparent] [--ouro-bg:transparent] text-success",
-    warning: "[--ouro-bd:transparent] [--ouro-bg:transparent] text-warning",
+    primary: "bdt [--ouro-bd:transparent] [--ouro-bg:transparent] text-primary",
+    secondary: "bdt [--ouro-bd:transparent] [--ouro-bg:transparent] text-foreground",
+    destructive: "bdt [--ouro-bd:transparent] [--ouro-bg:transparent] text-destructive",
+    success: "bdt [--ouro-bd:transparent] [--ouro-bg:transparent] text-success",
+    warning: "bdt [--ouro-bd:transparent] [--ouro-bg:transparent] text-warning",
   },
   glass: {
     primary: `${glass} text-primary`,

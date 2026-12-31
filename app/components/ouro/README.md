@@ -6,7 +6,7 @@ Find the job below, then print the pages it names from this folder, three or fou
 
 Each page has the import, an example, every prop with its type, and when to use another part. It is generated from the source beside it and installed with it, so the two match and you don't need to read both. Only a copy this app has edited can differ.
 
-A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1460`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1460`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
+A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1490`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1490`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
 
 ## Actions
 
@@ -54,6 +54,7 @@ A page that isn't here is a part this app hasn't added. Add it by its page's nam
 - number-field/number-field.usage.md: A labeled number input on the Field contract
 - otp-field/otp-field.usage.md: A one-time code entry on the Field contract
 - radio-group/radio-group.usage.md: A group of radios under one legend, on the Field contract
+- ring/ring.usage.md: A ring for choosing one of a few ordered options
 - select/select.usage.md: A labeled list of choices on the Field contract
 - slider/slider.usage.md: A labeled slider on the Field contract
 - switch/switch.usage.md: A labeled on/off switch on the Field contract, with the label to its right
@@ -105,7 +106,7 @@ A page that isn't here is a part this app hasn't added. Add it by its page's nam
 
 ## Display
 
-- a2ui-surface/a2ui-surface.usage.md: Shows the UI an agent composed in A2UI, with Ouro HX
+- a2ui-surface/a2ui-surface.usage.md: An A2UI renderer for React
 - alert/alert.usage.md: An inline message in the page
 - app-window/app-window.usage.md: A live piece of interface framed as an application's window
 - avatar/avatar.usage.md: A person's picture, or their initials until it loads or when it fails, in a color picked from the name
@@ -122,7 +123,8 @@ A page that isn't here is a part this app hasn't added. Add it by its page's nam
 - live-captions/live-captions.usage.md: A caption band for a live call or video
 - ../../lib/ouro/avatar-pictures.usage.md: Marks pictures the app has already loaded and decoded as ready, so an `Avatar` with the same `src` draws the picture on its first frame instead of its initials
 - media-tile/media-tile.usage.md: A tile for one live picture in a call
-- mcp-app/ouro-mcp-app.usage.md: The view an MCP server returns for agent-composed UI
+- mcp-app/ouro-mcp-app.usage.md: An MCP Apps view for React
+- ouro-screen/ouro-screen.usage.md: Preview: draws an app's own screen from core's validated screen tree
 - separator/separator.usage.md: A thin line in the theme's border color between groups of content, horizontal or vertical
 - skeleton/skeleton.usage.md: A placeholder that breathes after a second in the shape and size of content that is still loading, so the content takes its place without moving anything
 - unread-dot/unread-dot.usage.md: The dot that marks something unread

@@ -1,5 +1,5 @@
 import { expect, test } from "../ouro-fixtures";
-import { filmTops, openStory, pressTab, tapKeepsCancelledClick } from "./story";
+import { closesWithHeldKey, filmTops, openStory, pressTab, tapKeepsCancelledClick } from "./story";
 
 test("typing filters the list, and Enter picks the highlighted item", async ({ page }) => {
   await openStory(page, "forms-combobox--modes");
@@ -90,4 +90,35 @@ test.describe("by touch on a phone", () => {
     expect(film.actFrames).toBeGreaterThanOrEqual(3);
     expect(film.moves).toEqual([]);
   });
+});
+
+test.describe("with a keyboard on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("the sheet stays closed when the Enter that picked an item is held down, and opens at a fresh press", async ({ page }) => {
+    await openStory(page, "forms-combobox--modes");
+    const button = page.getByRole("button", { name: "Herb", includeHidden: true }).first();
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("combobox").fill("Rosemary");
+    await expect(sheet.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("ArrowDown");
+    await closesWithHeldKey(page, "Enter", sheet, button);
+    await expect(button).toContainText("Rosemary");
+  });
+
+  for (const key of ["Enter", "Space"] as const) {
+    test(`the sheet stays closed when the ${key} that pressed Done is held down, and opens at a fresh press`, async ({ page }) => {
+      await openStory(page, "forms-combobox--phone-tags");
+      const button = page.getByRole("button", { name: /^Tags/, includeHidden: true }).first();
+      await button.focus();
+      await page.keyboard.press(key);
+      const sheet = page.getByRole("dialog");
+      const done = sheet.getByRole("button", { name: "Done" });
+      await done.focus();
+      await expect(done).toBeFocused();
+      await closesWithHeldKey(page, key, sheet, button);
+    });
+  }
 });

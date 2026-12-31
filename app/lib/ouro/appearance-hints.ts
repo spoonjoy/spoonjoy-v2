@@ -41,7 +41,7 @@ export function radiusFor(token: string): string {
 
 const WEIGHT = /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/;
 
-/** True for a font-weight token such as `font-bold`. */
+/** True for a font-weight token such as `font-medium`. */
 export function isWeight(token: string): boolean {
   return WEIGHT.test(token);
 }

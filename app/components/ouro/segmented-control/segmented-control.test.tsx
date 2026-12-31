@@ -617,6 +617,14 @@ describe("SegmentedControl", () => {
     expect(spills()).toEqual([]);
   });
 
+  it("ends the thumb's shadow at the track's edge, on a rounded corner", async () => {
+    const r = await render(<SegmentedControl label="View" items={items} defaultValue="list" />);
+    const track = r.thumb.parentElement!;
+    const [, outset, corner] = /^inset\(-([\d.]+)px round ([\d.]+)px/.exec(getComputedStyle(r.thumb).clipPath) ?? [];
+    expect(Number(outset)).toBeCloseTo(r.thumb.getBoundingClientRect().left - track.getBoundingClientRect().left, 1);
+    expect(Number(corner)).toBeGreaterThan(0);
+  });
+
   it("slides the thumb from the old segment's box: its offset and width ratio, set with no transition, once per change", async () => {
     const r = await render(<SegmentedControl label="View" items={items} />);
     const seen: { transform: string; transition: string }[] = [];
@@ -1591,6 +1599,16 @@ describe("SegmentedControl on a phone at twice the text size", () => {
     const [track, segment] = [group.getBoundingClientRect(), r.segments[0]!.getBoundingClientRect()];
     // A track rounder than one row's half height would cut the corner of the thumb inside it.
     expect(parseFloat(getComputedStyle(group).borderTopLeftRadius)).toBeLessThanOrEqual(segment.height / 2 + segment.top - track.top + 0.5);
+  });
+});
+
+describe("SegmentedControl corners", () => {
+  it("rounds the thumb and each segment to the track's corner less the inset", async () => {
+    const { root } = await render(<SegmentedControl label="Units" hideLabel items={["a", "b"].map((value) => ({ value, label: value }))} />);
+    const track = getComputedStyle(root.querySelector('[role="radiogroup"]')!);
+    for (const part of root.querySelectorAll("[data-ouro-segment], [data-ouro-segment-thumb]")) {
+      expect(parseFloat(getComputedStyle(part).borderTopLeftRadius)).toBeCloseTo(parseFloat(track.borderTopLeftRadius) - parseFloat(track.paddingTop), 1);
+    }
   });
 });
 

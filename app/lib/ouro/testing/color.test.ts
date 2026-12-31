@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTransparent } from "./color";
+import { contrastRatio, isTransparent } from "./color";
 
 describe("computed color transparency", () => {
   it.each([
@@ -47,5 +47,20 @@ describe("computed color transparency", () => {
     "color(mystery 0 0 0 / 0)",
   ])("fails explicitly for unsupported computed colors: %s", (color) => {
     expect(() => isTransparent(color)).toThrow(/Unsupported computed color/);
+  });
+});
+
+describe("contrast ratio of computed colors", () => {
+  it.each([
+    ["rgb(0, 0, 0)", "rgb(255, 255, 255)"],
+    ["oklch(1 0 0)", "oklch(0 0 0)"],
+    ["color(srgb 1 1 1)", "lab(0 0 0)"],
+  ])("reads %s against %s as 21 in either order", (a, b) => {
+    expect(contrastRatio(a, b)).toBeCloseTo(21, 1);
+    expect(contrastRatio(b, a)).toBeCloseTo(21, 1);
+  });
+
+  it("refuses a translucent color, whose contrast depends on what is behind it", () => {
+    expect(() => contrastRatio("rgb(255 255 255 / 0.5)", "rgb(0, 0, 0)")).toThrow(/opaque/);
   });
 });

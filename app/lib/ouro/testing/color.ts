@@ -35,3 +35,23 @@ export function paintedColor(color: string): [number, number, number, number] {
   const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
   return [r!, g!, b!, a!];
 }
+
+/**
+ * The WCAG contrast ratio between computed colors, in any form `paintedColor` reads. Both must be opaque, since a
+ * translucent color's contrast depends on what is behind it.
+ * @example
+ * expect(contrastRatio(style.color, style.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+ */
+export function contrastRatio(a: string, b: string): number {
+  const luminance = (color: string) => {
+    const [red, green, blue, alpha] = paintedColor(color);
+    if (alpha !== 255) throw new Error(`Contrast needs an opaque color: ${JSON.stringify(color)}`);
+    const linear = (value: number) => {
+      const channel = value / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+  };
+  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+}

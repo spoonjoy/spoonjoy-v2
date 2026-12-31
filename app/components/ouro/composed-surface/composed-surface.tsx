@@ -203,7 +203,9 @@ export function ComposedTree({ tree, data, origin, onPress, onHandoff, component
   useDevWarnings(
     "ComposedSurface",
     process.env.NODE_ENV !== "production"
-      ? () => unrendered(tree, renderers).map((name) => [`${name} is not Ouro HX's and has no renderer`, `<ComposedSurface components={{ ${name}: (node, children) => <div>{children}</div> }} />`] as const)
+      ? () => unrendered(tree, renderers).map((name) => name.includes(".")
+          ? [`${name} is a screen part, not an agent card component`, "Use OuroScreen for an app's own screen"] as const
+          : [`${name} is not Ouro HX's and has no renderer`, `<ComposedSurface components={{ ${name}: (node, children) => <div>{children}</div> }} />`] as const)
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
   // Stryker disable next-line ObjectLiteral: an empty first state differs from the props, so the check below fills it in on the first render.
@@ -226,7 +228,7 @@ const NO_COMPONENTS: Readonly<Record<string, ComposedRenderer>> = {};
 
 /** The names in the tree that are neither HX's nor drawn by one of the app's renderers. */
 function unrendered(node: ComposedNode, renderers: Readonly<Record<string, ComposedRenderer>>, found = new Set<string>()): string[] {
-  if (!(Object.hasOwn(COMPONENTS, node.component) || node.component === "ActionButton") && !Object.hasOwn(renderers, node.component)) found.add(node.component);
+  if (node.component.includes(".") || (!(Object.hasOwn(COMPONENTS, node.component) || node.component === "ActionButton") && !Object.hasOwn(renderers, node.component))) found.add(node.component);
   for (const child of node.children) unrendered(child, renderers, found);
   return [...found];
 }
@@ -300,7 +302,7 @@ function renderNode(node: ComposedNode, ctx: Context, key: string): ReactNode {
     case "ActionButton":
       return <ActionButton key={key} node={node} ctx={ctx} />;
     default: {
-      const draw = Object.hasOwn(ctx.components, node.component) ? ctx.components[node.component] : undefined;
+      const draw = !node.component.includes(".") && Object.hasOwn(ctx.components, node.component) ? ctx.components[node.component] : undefined;
       return draw ? <Fragment key={key}>{draw(node, kids())}</Fragment> : null;
     }
   }

@@ -34,8 +34,9 @@ function spans(text: HTMLElement): boolean {
  */
 function fillWidenedText(popup: HTMLElement): () => void {
   const fill = () => {
-    // A closed dialog lays nothing out. It opens with the marks it had, and opening it measures again.
-    if (popup.hidden) return;
+    // A closed dialog lays nothing out, and measuring one that is closing would hold up the frame that shows the press.
+    // Either opens with the marks it had, and opening it measures again.
+    if (popup.hidden || popup.hasAttribute("data-closed")) return;
     const texts = [...popup.querySelectorAll<HTMLElement>(running)];
     // With the dialog's own cap off, a max-width is the app's. Reading it lays nothing out, so no scroll position moves.
     for (const text of texts) text.setAttribute(mark, "measuring");

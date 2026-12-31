@@ -5,6 +5,7 @@ import { commands } from "vitest/browser";
 import { Toolbar } from "~/components/ouro/toolbar/toolbar";
 import { PaneHeader } from "~/components/ouro/pane-header/pane-header";
 import { act } from "~/lib/ouro/testing/act";
+import { contrastRatio } from "~/lib/ouro/testing/color";
 import { pageCss } from "~/lib/ouro/testing/page-css";
 
 const roots: Root[] = [];
@@ -67,6 +68,27 @@ describe("PaneHeader", () => {
   it("keeps a long title inside the row, with the actions still in view", async () => {
     const { header } = await render(<PaneHeader title={<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{"A very long pane title ".repeat(20)}</span>} actions={<button type="button">New</button>} />);
     expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
+  });
+});
+
+describe("PaneHeader glass", () => {
+  it("keeps the title readable on its glass pill in light and dark", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    await commands.emulateMedia({ contrast: "more" });
+    try {
+      const { header } = await render(<PaneHeader floating title={<span data-glass-title="">Calendar</span>} />);
+      const pill = header.querySelector<HTMLElement>('[data-slot="pane-header-pill"]')!;
+      const title = header.querySelector<HTMLElement>("[data-glass-title]")!;
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        const pillStyle = getComputedStyle(pill);
+        expect(contrastRatio(getComputedStyle(title).color, pillStyle.backgroundColor), dark ? "dark" : "light").toBeGreaterThanOrEqual(4.5);
+        expect(pillStyle.backdropFilter).toBe("none");
+      }
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+      await commands.emulateMedia({ contrast: "no-preference" });
+    }
   });
 });
 

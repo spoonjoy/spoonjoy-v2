@@ -8,12 +8,14 @@ const KEEP_CLEAR_GAP = 8;
  * elements `selector` matches: one on screen in the lower half of the window, across the element's
  * column, lifts the element to sit 8px above it, and the element comes back down when it goes. It
  * measures again when the page changes outside the element (an element added, removed, restyled or
- * moved) and when the window resizes. Changes inside an inert part of the page do not count. A layer that is opening
+ * moved) and when the window or the visual viewport resizes: an open iPhone Duo reports a page's last growth on the visual
+ * viewport alone (#7780). Changes inside an inert part of the page do not count. A layer that is opening
  * (`data-open`) counts while it fades and scales in. Returns what lets go of the page and the window, and lets the
  * element back down.
  *
  * @claim "lifts the element to sit 8px above it" registry/ouro/lib/ouro/keep-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-clear.test.ts::keepClear > lifts the element above a matched control under it, and lets it back down when the control goes)
  * @claim "It measures again when the page" registry/ouro/lib/ouro/keep-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-clear.test.ts::keepClear > measures again when the window resizes)
+ * @claim "reports a page's last growth on the visual" registry/ouro/lib/ouro/keep-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-clear.test.ts::keepClear > measures again when only the visual viewport reports that the page grew (#7780))
  * @claim "Returns what lets go of the" registry/ouro/lib/ouro/keep-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-clear.test.ts::keepClear > lets go of the page and the window when released)
  */
 function keepClear(element: HTMLElement, selector: string): () => void {
@@ -88,6 +90,7 @@ function keepClear(element: HTMLElement, selector: string): () => void {
     afterLayout.observe(document.documentElement);
   };
   addEventListener("resize", onResize);
+  window.visualViewport?.addEventListener("resize", onResize);
   // With nothing to keep clear of there is nothing to measure, so mounting reads no layout.
   place();
   return () => {
@@ -96,6 +99,7 @@ function keepClear(element: HTMLElement, selector: string): () => void {
     clearTimeout(timer);
     document.removeEventListener("transitionend", ended, true);
     removeEventListener("resize", onResize);
+    window.visualViewport?.removeEventListener("resize", onResize);
     afterLayout?.disconnect();
     element.style.removeProperty("bottom");
   };

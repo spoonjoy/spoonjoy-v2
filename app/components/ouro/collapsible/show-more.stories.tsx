@@ -10,6 +10,8 @@ import { Text } from "~/components/ouro/text/text";
 function Surface({ children }: { children: ReactNode }) {
   return (
     <div
+      data-ouro-allow="narrow-text"
+      data-ouro-allow-why="The panel is a 420px card on purpose: it shows a clamp that needs a narrow box."
       style={{
         background: "var(--background)",
         color: "var(--foreground)",

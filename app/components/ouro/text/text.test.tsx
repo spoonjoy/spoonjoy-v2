@@ -67,42 +67,28 @@ describe("Text", () => {
     expect(el.scrollWidth).toBeGreaterThan(el.clientWidth);
   });
 
-  it("wraps prettily so a paragraph does not end on one word, and drops it with truncate", async () => {
-    const pretty = (await render(<Text>{long}</Text>)).el;
-    expect(getComputedStyle(pretty).textWrapStyle).toBe("pretty");
-    const cut = (await render(<Text truncate>{long}</Text>)).el;
-    expect(cut.className).not.toContain("text-pretty");
-  });
-
-  it("does not leave a long last word alone at any phone width, in either engine", async () => {
-    const { host, el } = await render(
-      <Text size="lg" style={{ fontFamily: "Arial, sans-serif" }}>
-        It mostly shows across the contexts, and the answers had real consequences for the architecture.
-      </Text>,
-    );
+  it("fills each line before it starts the next: no text-wrap of its own, and the words as written", async () => {
+    const { host, el } = await render(<Text>Braise it all for three minutes.</Text>);
+    expect(el.textContent).toBe("Braise it all for three minutes.");
+    const plain = host.appendChild(document.createElement("p"));
+    // The app's choice reaches it as it does a plain paragraph. "auto" comes last, for the lines measured below.
+    for (const appWrap of ["balance", "auto"]) {
+      host.style.setProperty("text-wrap-style", appWrap);
+      expect(getComputedStyle(el).textWrapStyle).toBe(getComputedStyle(plain).textWrapStyle);
+    }
+    // Narrowed until the last word no longer fits, that word wraps alone: nothing takes "three" down with it.
     const text = el.firstChild as globalThis.Text;
-    // The last word's top, and that of the word before it ("the"): on one line they are the same.
-    const topAt = (from: number, length: number) => {
+    const topOf = (word: string) => {
       const range = document.createRange();
-      range.setStart(text, from);
-      range.setEnd(text, from + length);
+      range.setStart(text, text.data.indexOf(word));
+      range.setEnd(text, text.data.indexOf(word) + word.length);
       return range.getBoundingClientRect().top;
     };
-    const last = text.data.indexOf("architecture.");
-    const alone: number[] = [];
-    for (let width = 240; width <= 400; width += 4) {
-      host.style.width = `${width}px`;
-      if (topAt(last, 13) > topAt(last - 4, 3)) alone.push(width);
-    }
-    expect(alone).toEqual([]);
-  });
-
-  it("holds its last two words together, but not inside a line of text or on a line it cuts", async () => {
-    const texts = async (node: ReactNode) => (await render(node)).el.textContent;
-    expect(await texts(<Text>Braise it all for three minutes.</Text>)).toBe("Braise it all for three\u00a0minutes.");
-    expect(await texts(<Text as="div">Braise it all for three minutes.</Text>)).toBe("Braise it all for three\u00a0minutes.");
-    expect(await texts(<Text as="span">Braise it all for three minutes.</Text>)).toBe("Braise it all for three minutes.");
-    expect(await texts(<Text truncate>Braise it all for three minutes.</Text>)).toBe("Braise it all for three minutes.");
+    host.style.width = "max-content";
+    const full = Math.ceil(el.getBoundingClientRect().width);
+    host.style.width = `${full - 8}px`;
+    expect(topOf("minutes.")).toBeGreaterThan(topOf("three"));
+    expect(topOf("three")).toBe(topOf("Braise"));
   });
 
   it("clamps to a number of lines", async () => {
