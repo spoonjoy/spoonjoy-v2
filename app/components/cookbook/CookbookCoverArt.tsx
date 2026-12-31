@@ -145,7 +145,7 @@ function CookbookFallbackCover({
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col justify-center">
-        <TitleTag className="font-sj-display line-clamp-4 text-[clamp(1.5rem,17cqi,2.75rem)] leading-[1.1] font-semibold tracking-normal text-balance hyphens-auto [overflow-wrap:anywhere] text-[var(--sj-ink)]">
+        <TitleTag className="font-sj-display line-clamp-4 text-[clamp(1.5rem,17cqi,2.75rem)] leading-[1.1] font-semibold tracking-normal hyphens-auto [overflow-wrap:anywhere] text-[var(--sj-ink)]">
           {title}
         </TitleTag>
         <div className="mt-8 space-y-3" aria-hidden="true">

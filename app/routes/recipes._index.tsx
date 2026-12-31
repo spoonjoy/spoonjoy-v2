@@ -238,9 +238,9 @@ export default function RecipesIndex() {
   );
 }
 
-/** Its last two words share a line, so it never ends on "servings" alone. */
+/** A number at its end shares a line with its word, as in "4 servings". Other words wrap freely. */
 function recipeByline(recipe: PublicRecipe): string {
-  return [`By ${chefDisplayName(recipe.chef.username)}`, formatServingsLabel(recipe.servings)].filter(Boolean).join(" • ").replace(/ (\S+)$/, "\u00a0$1");
+  return [`By ${chefDisplayName(recipe.chef.username)}`, formatServingsLabel(recipe.servings)].filter(Boolean).join(" • ").replace(/(\d) (?=\S+$)| (?=\d\S*$)/, "$1\u00a0");
 }
 
 /** One compact line in the list view: a small thumbnail, the title and the byline. */

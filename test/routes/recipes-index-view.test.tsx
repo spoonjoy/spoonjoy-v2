@@ -84,6 +84,13 @@ describe("the recipe list view", () => {
     expect(document.cookie).toContain("sj_recipe_view=pictures");
   });
 
+  it("keeps a byline's number with its word, and lets other words wrap", async () => {
+    renderIndex({ flags: [], view: "list" });
+
+    expect((await screen.findByText("By rowan • Serves 2")).textContent).toBe("By rowan • Serves\u00a02");
+    expect(screen.getByText("By ines").textContent).toBe("By ines");
+  });
+
   it("opens in the list the cook picked last time", async () => {
     renderIndex({ flags: [], view: "list" });
     expect(await screen.findByRole("radio", { name: "List" })).toBeChecked();

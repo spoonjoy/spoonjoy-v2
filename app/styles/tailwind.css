@@ -180,16 +180,7 @@
   --font-weight-black: 700;
 }
 
-/* No line ends on a word alone: headings and list items balance their lines, and all other text avoids a short last one. */
 @layer base {
-  body {
-    text-wrap-style: pretty;
-  }
-
-  h1, h2, h3, h4, h5, h6, li {
-    text-wrap-style: balance;
-  }
-
   b, strong {
     font-weight: var(--font-weight-bold);
   }
