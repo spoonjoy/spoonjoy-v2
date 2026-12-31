@@ -88,16 +88,41 @@ describe("organizers, stored", () => {
     expect(names(await organizersOnRecipe(store, other.id, "tag"))).toEqual(["Vegetarian"]);
   });
 
-  it("lets two saves of the same new tags on one recipe both succeed, with one tag and one link each", async () => {
+  it.each(["tag", "category", "tool"] as const)("lets two saves of the same new %ss both succeed, with one organizer and link each", async (kind) => {
     const chef = await cook();
     const recipe = await recipeOf(chef.id);
     const results = await Promise.all([
-      setRecipeOrganizers(store, chef.id, recipe.id, "tag", ["Cozy", "Quick"]),
-      setRecipeOrganizers(store, chef.id, recipe.id, "tag", ["Cozy", "Quick"]),
+      setRecipeOrganizers(store, chef.id, recipe.id, kind, ["Cozy", "Quick"]),
+      setRecipeOrganizers(store, chef.id, recipe.id, kind, ["Cozy", "Quick"]),
     ]);
     expect(results.map((result) => result.ok && names(result.organizers))).toEqual([["Cozy", "Quick"], ["Cozy", "Quick"]]);
     expect(await db.organizer.count({ where: { ownerId: chef.id } })).toBe(2);
-    expect(names(await organizersOnRecipe(store, recipe.id, "tag"))).toEqual(["Cozy", "Quick"]);
+    expect(await db.recipeOrganizer.count({ where: { recipeId: recipe.id } })).toBe(2);
+    expect(names(await organizersOnRecipe(store, recipe.id, kind))).toEqual(["Cozy", "Quick"]);
+  });
+
+  it.each(
+    (["tag", "category", "tool"] as const).flatMap((kind) => [
+      { kind, before: ["Kept"], other: [], saved: ["Kept"], change: "removes a wanted organizer" },
+      { kind, before: [], other: ["Stray"], saved: ["New"], change: "adds an unwanted organizer" },
+    ]),
+  )("saves exactly the requested $kind names when another save $change after its read", async ({ kind, before, other, saved }) => {
+    const chef = await cook();
+    const recipe = await recipeOf(chef.id);
+    await setRecipeOrganizers(store, chef.id, recipe.id, kind, before);
+    let interrupted = false;
+    const overtaken: OrganizerStore = {
+      ...store,
+      async organizersOnRecipe(...args) {
+        const current = await store.organizersOnRecipe(...args);
+        interrupted = true;
+        expect((await setRecipeOrganizers(store, chef.id, recipe.id, kind, other)).ok).toBe(true);
+        return current;
+      },
+    };
+    expect((await setRecipeOrganizers(overtaken, chef.id, recipe.id, kind, saved)).ok).toBe(true);
+    expect(interrupted).toBe(true);
+    expect(names(await organizersOnRecipe(store, recipe.id, kind))).toEqual(saved);
   });
 
   it.each([
