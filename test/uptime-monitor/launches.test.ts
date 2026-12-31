@@ -133,6 +133,17 @@ describe("launch watch", () => {
     expect(issues[0].body).toContain("Yes.");
   });
 
+  it("retries a deferred crash if the issue cannot be opened after verification", async () => {
+    releasesDown = true;
+    await recordLaunch(env, crash, deps);
+    releasesDown = false;
+    down = true;
+    await expect(openMissedIssues(env, deps)).rejects.toThrow("returned 502");
+    down = false;
+    await openMissedIssues(env, deps);
+    expect(issues).toHaveLength(1);
+  });
+
   it("asks GitHub for the released builds at most once a minute, however many made-up builds come", async () => {
     for (let build = 1000; build < 1020; build += 1) await recordLaunch(env, { ...crash, build: String(build) }, deps);
     expect(reads).toBe(1);
