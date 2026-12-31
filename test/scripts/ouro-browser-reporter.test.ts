@@ -51,7 +51,7 @@ describe("Ouro browser disconnect reporter", () => {
     reporter.onTestCaseReady(testCase("ouro-chromium", "two.test.tsx", "two"));
     reporter.onTestCaseResult(testCase("ouro-webkit", "done.test.tsx", "done"));
     reporter.onTestModuleEnd(module("ouro-webkit", "done.test.tsx"));
-    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+    reporter.onTestRunEnd([], [{ message: "ordinary failure" }, { code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
 
     expect(write.mock.calls[0][0]).toContain("one.test.tsx > one (last reported running)");
     expect(write.mock.calls[0][0]).toContain("two.test.tsx > two (last reported running)");
@@ -89,5 +89,20 @@ describe("Ouro browser disconnect reporter", () => {
     expect(write.mock.calls[0][0]).toContain("app/badge.test.tsx > badge");
     expect(write.mock.calls[0][0]).toContain("app/button.test.tsx > button");
     write.mockRestore();
+  });
+
+  it("reports the lowest sampled host free memory and its time", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const free = vi.fn().mockReturnValueOnce(4 * 1024 ** 3).mockReturnValueOnce(2 * 1024 ** 3).mockReturnValue(3 * 1024 ** 3);
+    const reporter = new OuroBrowserReporter(free);
+    reporter.onTestRunStart();
+    vi.advanceTimersByTime(2000);
+    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+    expect(write.mock.calls[0][0]).toContain("Lowest sampled host free memory: 2.0");
+    expect(write.mock.calls[0][0]).toContain("2026-01-01T00:00:01.000Z");
+    write.mockRestore();
+    vi.useRealTimers();
   });
 });

@@ -22,13 +22,15 @@ export default class OuroBrowserReporter implements Reporter {
   private least = { free: 0, at: 0 };
   private timer?: ReturnType<typeof setInterval>;
 
+  constructor(private readonly freeMemory = freemem) {}
+
   onTestRunStart() {
     this.active.clear();
     this.last.clear();
     this.files.clear();
-    this.least = { free: freemem(), at: Date.now() };
+    this.least = { free: this.freeMemory(), at: Date.now() };
     this.timer = setInterval(() => {
-      const free = freemem();
+      const free = this.freeMemory();
       if (free < this.least.free) this.least = { free, at: Date.now() };
     }, 1000);
     this.timer.unref();
@@ -76,7 +78,7 @@ export default class OuroBrowserReporter implements Reporter {
     const projects = new Set([...entries.values()].map(({ project }) => project));
     for (const [project, entry] of this.last) if (!projects.has(project)) entries.set(`${project}\0${entry.file}`, entry);
     for (const error of errors) {
-      if (!isPageLoss(error) || typeof error !== "object" || error === null) continue;
+      if (!isPageLoss(error)) continue;
       const message = (error as { message?: unknown }).message;
       const file = typeof message === "string" ? /^Failed to run the test (.+)\.$/.exec(message)?.[1] : undefined;
       if (file) for (const [key, entry] of this.files) if (file.endsWith(`/${entry.file}`)) entries.set(key, entry);
