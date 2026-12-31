@@ -84,6 +84,7 @@ const notOnTheRoadmap: Record<string, string[]> = {
     "recipe-print-paper.desktop.journey.ts",
   ],
   "Checks across every page": [
+    "early-press.journey.ts",
     "hx-census.journey.ts",
     "landing-first-screen.mobile.journey.ts",
     "landing-readability.journey.ts",
