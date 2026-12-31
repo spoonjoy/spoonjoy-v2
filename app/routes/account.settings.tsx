@@ -38,6 +38,7 @@ import { BlockedChefsSection, type BlockedChefRow } from "~/components/moderatio
 import { useSectionFocus } from "~/hooks/use-section-focus";
 import { listBlockedChefs } from "~/lib/moderation.server";
 import { getRequestDb } from "~/lib/route-platform.server";
+import { tellSenderOutcome } from "~/domains/community-and-federation";
 import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisibilityDefaultSection";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
@@ -109,7 +110,7 @@ type PageData = Awaited<ReturnType<typeof loader>>;
 const newTokenIn = ({ token, viewerId }: AccountSettingsActionResult): OneTimeValue => ({ id: token!.id, label: "Token", value: token!.secret, account: viewerId });
 
 export function clientAction(args: Route.ClientActionArgs) {
-  return saveOnOneTimePage<AccountSettingsActionResult, PageData>(args, {
+  return tellSenderOutcome(args, () => saveOnOneTimePage<AccountSettingsActionResult, PageData>(args, {
     valueIn: (answer) => (answer.token ? newTokenIn(answer) : undefined),
     // Newest first, as the page lists them. One press sent twice makes one token.
     saved: ({ credential }, shown) => ({
@@ -124,7 +125,7 @@ export function clientAction(args: Route.ClientActionArgs) {
     // A busy database may have saved it, and a token that isn't there was revoked before.
     changedNothing: ({ error }) => Boolean(error) && error !== "temporarily_unavailable" && error !== "credential_not_found",
     ended: ({ success, error, alreadyChanged }) => (success && !alreadyChanged) || error === "credential_not_found",
-  });
+  }));
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {

@@ -3,9 +3,10 @@
 // on and the amounts in each step off, and see it saved; after a reload the sheet still shows that layout, and the
 // printed page follows it: the recipe's title, mise en place above the first step, and no step amounts. Cook mode
 // opens the same sheet from its header, and prints the same page. The recipe page and cook mode follow the same layout
-// on screen, and a signed-out visitor's choices hold for the visit.
+// on screen, and a signed-out visitor's choices hold for the visit. A refused layout save, or a refused save of who can see
+// their new recipes, is said once on the page they left for (#1851).
 import { test, expect } from "./support/journey";
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { waitForHydration } from "./support/navigation";
 import { scratchStorageStateForProject } from "./support/personas";
 
@@ -20,6 +21,26 @@ async function openLayoutFromMenu(page: Page) {
   await page.getByRole("button", { name: "Recipe actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Print and layout", exact: true }).click();
   await expect(layoutSheet(page)).toBeVisible();
+}
+
+/** Sends the save `isSave` picks as `spoiled` changes it, so the server refuses it, and holds its answer until `release`. */
+async function holdRefusal(page: Page, isSave: (request: Request) => boolean, spoiled: (request: Request) => { headers?: Record<string, string>; postData?: string }) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname.endsWith(".data"), async (route) => {
+    if (!isSave(route.request())) return route.fallback();
+    const response = await route.fetch({ ...spoiled(route.request()), maxRedirects: 0 });
+    await released;
+    await route.fulfill({ response });
+  });
+  return release;
+}
+
+/** Leaves for the week's plan by the phone's tab bar or the desktop's top bar. */
+async function leaveForPlan(page: Page, isMobile: boolean) {
+  const bar = isMobile ? page.getByRole("navigation", { name: "Spoonjoy navigation" }) : page.locator('header[data-ouro="navbar"]');
+  await bar.getByRole("link", { name: "Plan", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Week of / })).toBeVisible();
 }
 
 /** Nothing on the page, or in cook mode's own scroller, is wider than its room. */
@@ -121,6 +142,60 @@ test.describe("Print and layout", () => {
     await page.emulateMedia({ media: "print" });
     await expect(printed.getByRole("heading", { includeHidden: true, level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
     await expect(page.getByTestId("cook-mode-panel")).toBeHidden();
+  });
+
+  test("a layout save refused after they left is said once, on the page they went to", async ({ page, isMobile }, testInfo) => {
+    // ROADMAP: not something new: checks a fix
+    const isSave = (request: Request) => request.method() === "POST" && (request.postData() ?? "").includes("saveRecipeView");
+    // As when they signed out in another tab.
+    const release = await holdRefusal(page, isSave, (request) => ({ headers: { ...request.headers(), cookie: "" } }));
+
+    await page.goto(LASAGNE);
+    await waitForHydration(page);
+    await openLayoutFromMenu(page);
+    const sent = page.waitForRequest(isSave);
+    await layoutSheet(page).getByRole("checkbox", { name: "Your next-time notes", exact: true }).click();
+    await sent;
+    await page.keyboard.press("Escape");
+    await expect(layoutSheet(page)).toBeHidden();
+    await leaveForPlan(page, isMobile);
+
+    const said = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog");
+    await expect(said).toHaveCount(0);
+    release();
+    await expect(said).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 1, name: /^Week of / })).toBeVisible();
+    await expect(said).toContainText("Your layout wasn't saved: you were signed out.");
+    await expect(said).toContainText("“Your next-time notes”");
+    await testInfo.attach("layout-refused-after-leaving", { body: await page.screenshot({ animations: "disabled" }), contentType: "image/png" });
+  });
+
+  test("a save of who can see new recipes refused after they left is said once, on the page they went to", async ({ page, isMobile }, testInfo) => {
+    // ROADMAP: not something new: checks a fix
+    const isSave = (request: Request) => request.method() === "POST" && (request.postData() ?? "").includes("setRecipeVisibilityDefault");
+    // A choice the server doesn't know.
+    const release = await holdRefusal(page, isSave, (request) => ({ postData: request.postData()!.replace("visibility=private", "visibility=nothing") }));
+
+    await page.goto("/account/settings");
+    await waitForHydration(page);
+    const section = page.getByTestId("recipe-visibility-section");
+    await section.getByRole("radio", { name: /^Only me/ }).click();
+    const sent = page.waitForRequest(isSave);
+    await section.getByRole("button", { name: "Save", exact: true }).click();
+    await sent;
+    await leaveForPlan(page, isMobile);
+
+    const said = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog");
+    await expect(said).toHaveCount(0);
+    release();
+    await expect(said).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 1, name: /^Week of / })).toBeVisible();
+    await expect(said).toContainText("Who can see your new recipes wasn't saved.");
+    await expect(said).toContainText("Choose public, household or only me.");
+    await testInfo.attach("new-recipe-privacy-refused-after-leaving", { body: await page.screenshot({ animations: "disabled" }), contentType: "image/png" });
+
+    await page.goto("/account/settings");
+    await expect(section.getByRole("radio", { name: /^Public/ })).toBeChecked();
   });
 });
 

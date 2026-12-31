@@ -11,7 +11,7 @@ describe("useRecipeView", () => {
     const kept: RecipeViewChoices = { ...DEFAULT_RECIPE_VIEW };
     const drawn: { largeText: boolean; status: string }[] = [];
     function Page() {
-      const { view, change, status } = useRecipeView(DEFAULT_RECIPE_VIEW, { canSave: true });
+      const { view, change, status } = useRecipeView(DEFAULT_RECIPE_VIEW, { canSave: true, isOpen: true });
       drawn.push({ largeText: view.largeText, status });
       return (
         <>
@@ -26,7 +26,7 @@ describe("useRecipeView", () => {
         path: "/",
         Component: Page,
         action: async ({ request }: { request: Request }) => {
-          for (const [choice, on] of await request.formData()) if (choice !== "intent") kept[choice as keyof RecipeViewChoices] = on === "true";
+          for (const [choice, on] of await request.formData()) if (choice in kept) kept[choice as keyof RecipeViewChoices] = on === "true";
           return { success: true, recipeView: { ...kept } };
         },
       },

@@ -1,10 +1,13 @@
 import { keepPageWhenLost } from "~/lib/lost-request";
 
 /** The parts of an answer the sender may need. */
-export type ModerationAnswer = { intent?: string; success?: boolean; error?: string; retryable?: boolean };
+export type ModerationAnswer = { intent?: string; success?: boolean; error?: string; message?: string; retryable?: boolean };
 
-/** Tells the person how what they sent ended. It gets nothing when the request failed without an answer to read. */
-type Tell = (answer: ModerationAnswer | undefined) => void;
+/**
+ * Tells the person how what they sent ended. It gets no answer when the request failed without one to read, or when
+ * they were signed out, which sends them to log in.
+ */
+type Tell = (answer: ModerationAnswer | undefined, signedOut: boolean) => void;
 
 const waiting = new Map<string, Tell>();
 
@@ -28,16 +31,20 @@ export function tellWhenAnswered(form: HTMLFormElement | FormData, tell: Tell): 
 export async function tellSenderOutcome(args: { request: Request; serverAction: () => Promise<unknown> }, send?: () => Promise<unknown>): Promise<unknown> {
   const form = args.request.clone().formData();
   let answer: unknown;
+  let signedOut = false;
   try {
     answer = await (send ? send() : keepPageWhenLost(args));
     return answer;
+  } catch (error) {
+    signedOut = error instanceof Response && /^\/login(\?|$)/.test(error.headers.get("Location") ?? "");
+    throw error;
   } finally {
-    // The default keepPageWhenLost has already said that a lost request got no answer, which it returns as a 503.
+    // keepPageWhenLost has already said that a lost request got no answer, which it returns as a 503.
     const lost = typeof answer === "object" && answer !== null && "init" in answer;
     const id = String((await form).get("sendId"));
     const tell = waiting.get(id);
     waiting.delete(id);
     // Sent again before this one was answered: only the later send has an outcome to tell.
-    if (!args.request.signal.aborted && (send || !lost)) tell?.(answer as ModerationAnswer | undefined);
+    if (!args.request.signal.aborted && !lost) tell?.(answer as ModerationAnswer | undefined, signedOut);
   }
 }
