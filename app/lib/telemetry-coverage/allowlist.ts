@@ -115,6 +115,12 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
 
   // --- pure rethrow / race recovery (surfaced to instrumented callers) ---
   {
+    file: "app/lib/shopping-list-reads.server.ts",
+    category: "rethrow",
+    reason:
+      "The one catch recovers only the race where another request made the same chef's shopping list first, by reading that list; every other failure rethrows and is captured by handleError in app/entry.server.tsx.",
+  },
+  {
     file: "app/lib/notification-db-d1.server.ts",
     category: "rethrow",
     reason:
