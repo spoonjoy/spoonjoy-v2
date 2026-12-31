@@ -63,16 +63,14 @@ export async function setRecipeOrganizers(
   names: readonly unknown[],
 ): Promise<{ ok: true; organizers: Organizer[] } | { ok: false; error: "not-found" }> {
   // Asked together: a save that waits for each answer in turn takes seconds when the database is busy (#1855).
-  const [chefId, existing, current] = await Promise.all([
-    store.liveRecipeChefId(recipeId),
-    store.organizersOf(ownerId, kind),
-    store.organizersOnRecipe(recipeId, kind),
-  ]);
+  const [chefId, existing] = await Promise.all([store.liveRecipeChefId(recipeId), store.organizersOf(ownerId, kind)]);
   if (chefId !== ownerId) return { ok: false, error: "not-found" };
   const plan = planOrganizerAssignment(existing, names);
   const created = plan.create.length ? await store.create(ownerId, kind, plan.create) : [];
   const wanted = [...existing.filter((organizer) => plan.reuse.includes(organizer.id)), ...created];
   const wantedIds = new Set(wanted.map((organizer) => organizer.id));
+  // Read only now: another save can change the recipe while this one creates its new names.
+  const current = await store.organizersOnRecipe(recipeId, kind);
   const currentIds = new Set(current.map((organizer) => organizer.id));
   await store.apply({
     add: wanted.filter((organizer) => !currentIds.has(organizer.id)).map((organizer) => ({ recipeId, organizerId: organizer.id })),

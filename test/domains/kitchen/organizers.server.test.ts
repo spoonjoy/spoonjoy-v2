@@ -34,7 +34,7 @@ describe("saving a recipe's tags, categories and tools on a slow database", () =
     vi.useRealTimers();
   });
 
-  it("waits for five answers in a row, however many it saves", async () => {
+  it("waits for six answers in a row, however many it saves", async () => {
     vi.useFakeTimers();
     const ANSWER_MS = 200;
     const answers = <T,>(value: (args: never) => T) => vi.fn(async (args: never) => {
@@ -59,8 +59,8 @@ describe("saving a recipe's tags, categories and tools on a slow database", () =
     const saving = saveRecipeOrganizers(prismaOrganizerStore(slow as never), "chef", "recipe", [["tag", names], ["category", names], ["tool", names]]);
     await vi.runAllTimersAsync();
     expect(await saving).toBeNull();
-    // What is there now, the new ones, those read back, their links, then the old ones off.
-    expect(Date.now() - startedAt).toBe(5 * ANSWER_MS);
+    // Whose it is and what they have, the new ones, those read back, what is on the recipe, their links, then the old ones off.
+    expect(Date.now() - startedAt).toBe(6 * ANSWER_MS);
     expect(slow.recipeOrganizer.create).toHaveBeenCalledTimes(12);
     expect(slow.recipeOrganizer.deleteMany).toHaveBeenCalledTimes(3);
   });
@@ -98,6 +98,24 @@ describe("organizers, stored", () => {
     expect(results.map((result) => result.ok && names(result.organizers))).toEqual([["Cozy", "Quick"], ["Cozy", "Quick"]]);
     expect(await db.organizer.count({ where: { ownerId: chef.id } })).toBe(2);
     expect(names(await organizersOnRecipe(store, recipe.id, "tag"))).toEqual(["Cozy", "Quick"]);
+  });
+
+  it.each([
+    { meanwhile: "takes off a tag it keeps", before: ["Kept"], other: [], saved: ["Kept", "New"] },
+    { meanwhile: "adds a tag it leaves off", before: [], other: ["Stray"], saved: ["New"] },
+  ])("leaves exactly its own tags when another save $meanwhile while it creates a new one", async ({ before, other, saved }) => {
+    const chef = await cook();
+    const recipe = await recipeOf(chef.id);
+    await setRecipeOrganizers(store, chef.id, recipe.id, "tag", before);
+    const overtaken: OrganizerStore = {
+      ...store,
+      async create(...args) {
+        await setRecipeOrganizers(store, chef.id, recipe.id, "tag", other);
+        return store.create(...args);
+      },
+    };
+    await setRecipeOrganizers(overtaken, chef.id, recipe.id, "tag", saved);
+    expect(names(await organizersOnRecipe(store, recipe.id, "tag"))).toEqual(saved);
   });
 
   it("still fails a write that breaks something other than uniqueness", async () => {
