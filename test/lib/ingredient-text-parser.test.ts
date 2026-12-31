@@ -313,6 +313,8 @@ describe("an AI reading, named in the cook's words", () => {
     ['gram flour', [[1, 'whole', 'gram flour']], [[1, 'whole', 'gram flour']]],
     ['3 eggs\n2 large eggs', [[3, 'whole', 'egg'], [2, 'large', 'egg']], [[3, 'whole', 'eggs'], [2, 'large', 'eggs']]],
     ['2 eggs\n2 large eggs', [[2, 'whole', 'egg']], [[2, 'whole', 'eggs']]],
+    ['1 whole egg\n3 large eggs', [[1, 'whole', 'egg'], [3, 'whole', 'egg']], [[1, 'whole', 'egg'], [3, 'large', 'eggs']]],
+    ['2 cups whole milk\n1 cup milk', [[2, 'cup', 'milk'], [1, 'cup', 'milk']], [[2, 'cup', 'whole milk'], [1, 'cup', 'milk']]],
   ] as [string, Reading[], Reading[]][])('gives the amount and unit typed, and no other: %j', (text, read, expected) => {
     expect(namedAsTyped(read.map(([quantity, unit, ingredientName]) => ({ quantity, unit, ingredientName })), text)
       .map(({ quantity, unit, ingredientName }) => [quantity, unit, ingredientName])).toEqual(expected)
