@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ACTUAL_FILE, ARTIFACT_NAME, EXPECTED_FILE, mergeActuals, parseWorkerFileName, stringifyCensus, validateExpected } from "./census.mjs";
@@ -88,7 +89,9 @@ export function main(argv = process.argv.slice(2), deps = {}) {
 }
 
 export function isCliEntry(moduleUrl, argv1 = process.argv[1]) {
-  return typeof argv1 === "string" && moduleUrl === pathToFileURL(argv1).href;
+  if (typeof argv1 !== "string") return false;
+  // Node follows links for import.meta.url and leaves argv[1] as it was typed.
+  return moduleUrl === pathToFileURL(argv1).href || (existsSync(argv1) && moduleUrl === pathToFileURL(realpathSync(argv1)).href);
 }
 
 export function runCliIfEntry({ moduleUrl = import.meta.url, argv1 = process.argv[1], runMain = main } = {}) {

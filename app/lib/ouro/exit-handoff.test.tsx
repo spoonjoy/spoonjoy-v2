@@ -94,6 +94,17 @@ describe("useExitHandoff", () => {
     expect(focus).not.toHaveBeenCalled();
   });
 
+  it("is already inert when focus moves, so the press works out the page's styles once, and focus goes straight from the popup to the opener", async () => {
+    const back = opener();
+    const { popup } = await mount(undefined);
+    const inside = popup.querySelector("button")!;
+    inside.focus();
+    const moves: { inert: boolean; from: EventTarget | null }[] = [];
+    back.addEventListener("focus", (event) => moves.push({ inert: popup.inert, from: event.relatedTarget }));
+    await leave(popup);
+    expect(moves).toEqual([{ inert: true, from: inside }]);
+  });
+
   it("hands focus to the opener when finalFocus is true, and leaves focus that is already outside where it is", async () => {
     const back = opener();
     const { popup } = await mount(true);

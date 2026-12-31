@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -190,7 +190,9 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 }
 
 export function isCliEntry(moduleUrl, argv1 = process.argv[1]) {
-  return typeof argv1 === "string" && moduleUrl === pathToFileURL(argv1).href;
+  if (typeof argv1 !== "string") return false;
+  // Node follows links for import.meta.url and leaves argv[1] as it was typed.
+  return moduleUrl === pathToFileURL(argv1).href || (existsSync(argv1) && moduleUrl === pathToFileURL(realpathSync(argv1)).href);
 }
 
 export function runCliIfEntry({ moduleUrl = import.meta.url, argv1 = process.argv[1], runMain = main } = {}) {
