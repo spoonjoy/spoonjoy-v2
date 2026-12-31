@@ -301,6 +301,17 @@ function countUpUuids(group: string) {
   });
 }
 
+/** An id no run changes, for rows a `version` covers. Each number is used once across the whole run. */
+const fixedId = (number: number) => `c${String(number).padStart(24, "0")}`;
+
+type Cook = { id: string; token: string };
+
+async function cookWithFixedId(db: PrismaClientType, number: number, username: string): Promise<Cook> {
+  const id = fixedId(number);
+  await db.user.create({ data: { id, username, email: `${username}@example.test` } });
+  return { id, token: (await createApiCredential(db, id, "Contract kitchen", { scopes: ["kitchen:read", "kitchen:write"] })).token };
+}
+
 /**
  * Households, their invites and their shared lists. A `version` is a hash of what it covers, ids and dates included, so
  * the people have fixed ids, the clock stands still and UUIDs start again: an answer recorded above can't change these.
@@ -310,16 +321,10 @@ async function recordHouseholds(db: PrismaClientType) {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(FIXED_TIMESTAMP) });
   const wait = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
 
-  type Cook = { id: string; token: string };
-  const cook = async (number: number, username: string): Promise<Cook> => {
-    const id = `c${String(number).padStart(24, "0")}`;
-    await db.user.create({ data: { id, username, email: `${username}@example.test` } });
-    return { id, token: (await createApiCredential(db, id, "Contract household", { scopes: ["kitchen:read", "kitchen:write"] })).token };
-  };
-  const owner = await cook(1, "contract_owner");
-  const member = await cook(2, "contract_member");
-  const viewer = await cook(3, "contract_viewer");
-  const stranger = await cook(4, "contract_stranger");
+  const owner = await cookWithFixedId(db, 1, "contract_owner");
+  const member = await cookWithFixedId(db, 2, "contract_member");
+  const viewer = await cookWithFixedId(db, 3, "contract_viewer");
+  const stranger = await cookWithFixedId(db, 4, "contract_stranger");
 
   const read = (name: string, as: Cook, query: Record<string, string> = {}) =>
     api(name, "GET", "households", { token: as.token, query, endpoint: "GET /api/v1/households" });
@@ -413,6 +418,82 @@ async function recordHouseholds(db: PrismaClientType) {
   wait(15 * 24 * 60 * 60 * 1000);
   await look("household-invite-preview-expired", stranger, oldInvite.data.invite.url);
   await look("household-invite-preview-unknown", stranger, `${ORIGIN}/join/not-an-invite`, 400);
+}
+
+/** A recipe whose summary is the same in every run. */
+async function recipeWithFixedId(db: PrismaClientType, number: number, chefId: string, title: string, more: { deletedAt?: Date } = {}) {
+  const at = new Date(FIXED_TIMESTAMP);
+  return db.recipe.create({ data: { id: fixedId(number), title, chefId, createdAt: at, updatedAt: at, ...more } });
+}
+
+/** A cook's tags, categories and tools. Their versions are hashes of ids, so the server's new organizers get fixed ones. */
+async function recordOrganizers(db: PrismaClientType) {
+  const cook = await cookWithFixedId(db, 5, "contract_organizer");
+  const recipe = await recipeWithFixedId(db, 6, cook.id, "Contract Stew");
+  let organizerNumber = 100;
+  const create = db.organizer.create.bind(db.organizer);
+  const creating = vi.spyOn(db.organizer, "create").mockImplementation(((args: Parameters<typeof create>[0]) => {
+    organizerNumber += 1;
+    return create({ ...args, data: { ...args.data, id: fixedId(organizerNumber) } } as typeof args);
+  }) as typeof db.organizer.create);
+
+  const read = (name: string, query: Record<string, string> = {}) =>
+    api(name, "GET", "organizers", { token: cook.token, query, endpoint: "GET /api/v1/organizers" });
+  // The app ends a change's clientMutationId with the version it read, so trying again after a conflict is a new request.
+  const change = (name: string, readVersion: string, body: Record<string, unknown>, status = 200) =>
+    api(name, "PUT", `recipes/${recipe.id}/organizers`, {
+      token: cook.token,
+      body: { clientMutationId: `cm_${name}-${readVersion}`, ...body },
+      endpoint: "PUT /api/v1/recipes/{id}/organizers",
+      status,
+    });
+
+  const empty = await read("organizers-read-empty");
+  const sorted = await change("recipe-organizers-change", empty.data.version, {
+    baseVersion: "none",
+    tags: ["Cozy", "Weeknight"],
+    categories: ["Soup"],
+    tools: ["Dutch oven"],
+  });
+  const full = await read("organizers-read");
+  await read("organizers-read-unchanged", { version: full.data.version });
+
+  // Another device takes a tag off, so a change made from the earlier read is refused.
+  const other = await change("recipe-organizers-other-device", full.data.version, { baseVersion: sorted.data.recipe.version, tags: ["Weeknight"] });
+  recordings.pop();
+  await change("recipe-organizers-change-edit-conflict", full.data.version, { baseVersion: sorted.data.recipe.version, tags: ["Cozy", "Quick", "Weeknight"] }, 409);
+
+  await change("recipe-organizers-clear", full.data.version, { baseVersion: other.data.recipe.version, tags: [], categories: [], tools: [] });
+  creating.mockRestore();
+}
+
+/** A cook's Saved: another cook's recipes, kept in Saved itself or only in a cookbook. */
+async function recordSavedRecipes(db: PrismaClientType) {
+  const cook = await cookWithFixedId(db, 7, "contract_saver");
+  const friend = await cookWithFixedId(db, 8, "contract_saved_cook");
+  const kept = await recipeWithFixedId(db, 9, friend.id, "Contract Saved Soup");
+  const filed = await recipeWithFixedId(db, 10, friend.id, "Contract Filed Bread");
+  const deleted = await recipeWithFixedId(db, 11, friend.id, "Contract Deleted Pie", { deletedAt: new Date(FIXED_TIMESTAMP) });
+
+  const read = (name: string, query: Record<string, string> = {}) =>
+    api(name, "GET", "saved-recipes", { token: cook.token, query, endpoint: "GET /api/v1/saved-recipes" });
+  const write = (name: string, method: "PUT" | "DELETE", recipeId: string, status = 200) =>
+    api(name, method, `saved-recipes/${recipeId}`, {
+      token: cook.token,
+      body: { clientMutationId: `cm_${name}` },
+      endpoint: `${method} /api/v1/saved-recipes/{id}`,
+      status,
+    });
+
+  await read("saved-recipes-read-empty");
+  await write("saved-recipe-keep", "PUT", kept.id);
+  await write("saved-recipe-keep-recipe-gone", "PUT", deleted.id, 404);
+  const cookbook = await db.cookbook.create({ data: { id: fixedId(12), title: "Contract Weeknights", authorId: cook.id } });
+  // Filed before the other was kept, so it comes second.
+  await db.recipeInCookbook.create({ data: { cookbookId: cookbook.id, recipeId: filed.id, addedById: cook.id, updatedAt: new Date("2025-12-01T00:00:00.000Z") } });
+  const saved = await read("saved-recipes-read");
+  await read("saved-recipes-read-unchanged", { version: saved.data.version });
+  await write("saved-recipe-remove", "DELETE", kept.id);
 }
 
 async function recordNativeSession() {
@@ -1051,6 +1132,9 @@ async function recordNativeSession() {
     env: attestEnv,
     status: 201,
   });
+  // Last, so the placeholders in every recording above keep their numbers.
+  await recordOrganizers(db);
+  await recordSavedRecipes(db);
 }
 
 describe("native API recordings", () => {
