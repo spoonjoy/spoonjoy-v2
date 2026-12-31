@@ -1,5 +1,7 @@
-import { UNSAFE_decodeViaTurboStream as decodeAnswer } from "react-router";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { UNSAFE_decodeViaTurboStream } from "react-router";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 /** A whole answer whose stream hasn't closed yet, and how to break it off. */
 function openAnswer() {
@@ -15,7 +17,14 @@ function openAnswer() {
 
 // React Router drops a request it already has the answer to when its sender has left the page. Until 8.5.3
 // (remix-run/react-router#15765) each one ended in two uncaught errors; our patch carries that fix.
-describe("an answer React Router breaks off before its stream closes", () => {
+// Read by path: a plain import gives Vitest the CommonJS build, which the app doesn't ship and the patch leaves alone.
+describe.each(["development", "production"])("an answer React Router's %s build breaks off before its stream closes", (build) => {
+  let decodeAnswer: typeof UNSAFE_decodeViaTurboStream;
+  beforeAll(async () => {
+    const shipped = pathToFileURL(resolve("node_modules/react-router/dist", build, "index.mjs")).href;
+    decodeAnswer = (await import(/* @vite-ignore */ shipped)).UNSAFE_decodeViaTurboStream;
+  });
+
   const uncaught: unknown[] = [];
   const note = (reason: unknown) => { uncaught.push(reason); };
   let others: NodeJS.UnhandledRejectionListener[] = [];
@@ -35,7 +44,7 @@ describe("an answer React Router breaks off before its stream closes", () => {
     const { body, breakOff } = openAnswer();
     expect((await decodeAnswer(body, window)).value).toEqual({ success: true });
     breakOff(new DOMException("signal is aborted without reason", "AbortError"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((done) => setTimeout(done, 20));
     expect(uncaught).toEqual([]);
   });
 
