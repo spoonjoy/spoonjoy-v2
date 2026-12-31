@@ -542,7 +542,7 @@ export function SheetTitle({ visuallyHidden, ...props }: SheetTitleProps): JSX.E
       className={
         visuallyHidden
           ? "sr-only"
-          : "m-0 font-[family-name:var(--font-heading,inherit)] text-lg leading-6 font-semibold text-balance text-popover-foreground"
+          : "m-0 font-[family-name:var(--font-heading,inherit)] text-lg leading-6 font-semibold text-popover-foreground"
       }
     />
   );

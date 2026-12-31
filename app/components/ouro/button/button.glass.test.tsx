@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Button } from "~/components/ouro/button/button";
 import { commands } from "vitest/browser";
 import { act } from "~/lib/ouro/testing/act";
+import { contrastRatio } from "~/lib/ouro/testing/color";
+import { pageCss } from "~/lib/ouro/testing/page-css";
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -12,8 +14,9 @@ afterEach(async () => {
   host?.remove();
 });
 
-async function mount(node: React.ReactNode) {
+async function mount(node: React.ReactNode, glassSolid?: string) {
   host = document.createElement("div");
+  if (glassSolid) host.style.setProperty("--ouro-glass-solid", glassSolid);
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(node));
@@ -88,6 +91,56 @@ describe("Button glass", () => {
       const button = await mount(<Button variant="glass">Filters</Button>);
       expect(getComputedStyle(button).backdropFilter).toBe("none");
     } finally {
+      await commands.emulateMedia({ contrast: "no-preference" });
+    }
+  });
+
+  it.each(["more contrast", "less transparency", "both"] as const)(
+    "keeps its text readable on its solid surface in light and dark with %s",
+    async (preference) => {
+      const wasDark = document.documentElement.classList.contains("dark");
+      const reduced = document.createElement("style");
+      if (preference !== "more contrast") {
+        const css = pageCss();
+        reduced.textContent = css.replace(/@media ?\(prefers-reduced-transparency: ?reduce\)/g, "@media all");
+        expect(reduced.textContent).not.toBe(css);
+        document.head.append(reduced);
+      }
+      if (preference !== "less transparency") await commands.emulateMedia({ contrast: "more" });
+      try {
+        // The other tones are the app's own colours, which its theme answers for.
+        const button = await mount(<Button variant="glass" tone="secondary">Filters</Button>);
+        for (const dark of [false, true]) {
+          document.documentElement.classList.toggle("dark", dark);
+          const style = getComputedStyle(button);
+          expect(contrastRatio(style.color, style.backgroundColor), dark ? "dark" : "light").toBeGreaterThanOrEqual(4.5);
+          expect(style.backdropFilter).toBe("none");
+        }
+      } finally {
+        reduced.remove();
+        document.documentElement.classList.toggle("dark", wasDark);
+        await commands.emulateMedia({ contrast: "no-preference" });
+      }
+    },
+  );
+
+  it("inherits a parent's glass solid under both accessibility preferences", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    const reduced = document.createElement("style");
+    const css = pageCss();
+    reduced.textContent = css.replace(/@media ?\(prefers-reduced-transparency: ?reduce\)/g, "@media all");
+    expect(reduced.textContent).not.toBe(css);
+    document.head.append(reduced);
+    await commands.emulateMedia({ contrast: "more" });
+    try {
+      const button = await mount(<Button variant="glass">Filters</Button>, "rgb(12, 34, 56)");
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        expect(getComputedStyle(button).backgroundColor, dark ? "dark" : "light").toBe("rgb(12, 34, 56)");
+      }
+    } finally {
+      reduced.remove();
+      document.documentElement.classList.toggle("dark", wasDark);
       await commands.emulateMedia({ contrast: "no-preference" });
     }
   });

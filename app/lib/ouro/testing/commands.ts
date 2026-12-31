@@ -1494,8 +1494,8 @@ export interface PointerPressOptions {
    * @claim "presses and releases in one command" registry/ouro/lib/ouro/testing/commands.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::pointerPress click presses and releases in one command, leaving the page's scroll alone)
    */
   action: "down" | "up" | "click";
-  /** The button to press and release; the primary one unless `right`, which opens a context menu. */
-  button?: "left" | "right";
+  /** The button to press and release; the primary one unless `right`, which opens a context menu, or `middle`. */
+  button?: "left" | "right" | "middle";
 }
 
 /**
@@ -1529,6 +1529,44 @@ export const pointerPress: BrowserCommand<[PointerPressOptions]> = async (ctx, {
  */
 export const parkPointer: BrowserCommand<[]> = async (ctx) => {
   await ctx.page.mouse.move(-1, -1);
+};
+
+/**
+ * Ends whatever an earlier test left the mouse doing: a button still down, or a native drag. While a drag is open, Chromium
+ * drops the moves and clicks Playwright sends, and Playwright still reports each click as done. The mouse projects call this before each test
+ * (testing/pointer-setup.ts), and so does `ouro-touch` (testing/touch-setup.ts). It would end a press or drag a test is
+ * holding, so a test that only wants the mouse out of the way calls `parkPointer`.
+ * When nothing was left, the page gets no press, release, click or drag event; a hover ends, as with `parkPointer`.
+ * It cannot stop a test that timed out: a command it left waiting or running, or one its code sends later, may still move the
+ * mouse, press, release a button or open a drag in the next test.
+ * @claim "Ends whatever an earlier test left the mouse doing: a button still down, or a native drag." registry/ouro/lib/ouro/testing/commands.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::resetPointer releases a button left down on a draggable, and no drag opens after it) verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::resetPointer releases the right and middle buttons too, alone or with another) verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::resetPointer ends a drag the mouse still holds, with no drop, so the next presses arrive)
+ * @claim "While a drag is open, Chromium drops the moves and clicks Playwright sends" registry/ouro/lib/ouro/testing/commands.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::resetPointer ends a native drag Playwright does not know of, so the next presses arrive)
+ * @claim "The mouse projects call this before each test" registry/ouro/lib/ouro/testing/pointer-setup.ts verify:fileLine(registry/ouro/lib/ouro/testing/pointer-setup.ts, /commands\.resetPointer/) verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::the next test's presses arrive after a drag was left open)
+ * @claim "and so does `ouro-touch`" registry/ouro/lib/ouro/testing/touch-setup.ts verify:fileLine(registry/ouro/lib/ouro/testing/touch-setup.ts, /commands\.resetPointer/)
+ * @claim "When nothing was left, the page gets no press, release, click or drag event" registry/ouro/lib/ouro/testing/commands.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::resetPointer sends the page no press, click or drag when nothing was left)
+ */
+export const resetPointer: BrowserCommand<[]> = async (ctx) => {
+  const session = await chromiumSession(ctx);
+  // A move's return and a page's next frame may never come, so each gets a limit and the clean-up goes on.
+  const atMost = (ms: number, work: Promise<unknown>) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)));
+    return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  };
+  // Off the page first, so a drag Playwright holds drops on nothing. Playwright's move may never return when another of its moves runs beside it.
+  const release = async () => {
+    await atMost(1000, ctx.page.mouse.move(-1, -1));
+    for (const button of ["left", "right", "middle"] as const) await ctx.page.mouse.up({ button });
+  };
+  const cancel = () => session?.send("Input.dispatchDragEvent", { type: "dragCancel", x: -1, y: -1, data: { items: [], dragOperationsMask: 65535 } });
+  await release();
+  // Chromium crashes, and takes every open page with it, when the cancel arrives after a page has started a drag and before the
+  // browser has registered it. With the buttons up no new drag opens, and two frames let one already on its way arrive.
+  if (session) await atMost(5000, ctx.page.evaluate(TWO_FRAMES).catch(() => {}));
+  await cancel();
+  // The open drag may have swallowed the first release, or a WebKit drag kept its button down.
+  await release();
+  await cancel();
 };
 
 /**
@@ -1861,6 +1899,7 @@ export const commands = {
   parkPointer,
   pointerPress,
   resetPageZoom,
+  resetPointer,
   restoreTouch,
   setPageZoom,
   silentAddress,
@@ -1885,6 +1924,7 @@ declare module "vitest/browser" {
     restoreEnvironment: (state: EnvironmentState, end?: TraceEnd) => Promise<void>;
     resetEnvironment: () => Promise<void>;
     parkPointer: () => Promise<void>;
+    resetPointer: () => Promise<void>;
     drag: (options: DragOptions) => Promise<void>;
     flick: (options: FlickOptions) => Promise<void>;
     tap: (selector: string) => Promise<void>;

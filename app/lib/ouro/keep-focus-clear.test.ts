@@ -1323,6 +1323,60 @@ describe("keepFocusClear", () => {
       await expect.poll(() => toastReads.count).toBe(4);
     });
 
+    it("measures again when only the visual viewport reports a new page size, not for a pinch or a keyboard (#7780)", async () => {
+      const silence = (event: Event) => event.stopImmediatePropagation();
+      addEventListener("resize", silence);
+      const reported = () => window.visualViewport!.dispatchEvent(new Event("resize"));
+      try {
+        setup();
+        await frames(4);
+        const toastReads = countToastReads();
+        reported();
+        await frames(3);
+        expect(toastReads.count).toBe(0);
+        await page.viewport(390, 760);
+        reported();
+        await expect.poll(() => toastReads.count).toBeGreaterThan(0);
+        await frames(3);
+        const { count } = toastReads;
+        reported();
+        await frames(3);
+        expect(toastReads.count).toBe(count);
+      } finally {
+        removeEventListener("resize", silence);
+      }
+    });
+
+    it("measures a window resize that the visual viewport reports too, though the page keeps its size", async () => {
+      setup();
+      await frames(4);
+      const toastReads = countToastReads();
+      window.dispatchEvent(new Event("resize"));
+      window.visualViewport!.dispatchEvent(new Event("resize"));
+      await expect.poll(() => toastReads.count).toBe(2);
+      // The window's resize is spent: the visual viewport's next one alone measures nothing.
+      window.visualViewport!.dispatchEvent(new Event("resize"));
+      await frames(3);
+      expect(toastReads.count).toBe(2);
+    });
+
+    it("follows the window, and lets go of it, where the browser has no visual viewport", async () => {
+      vi.stubGlobal("visualViewport", null);
+      try {
+        setup();
+        await frames(4);
+        const toastReads = countToastReads();
+        window.dispatchEvent(new Event("resize"));
+        await expect.poll(() => toastReads.count).toBe(2);
+        handle!.release();
+        window.dispatchEvent(new Event("resize"));
+        await frames(3);
+        expect(toastReads.count).toBe(2);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("cancels a pending resize observation when it is released", async () => {
       setup();
       await frames(4);
@@ -1332,6 +1386,17 @@ describe("keepFocusClear", () => {
       await frames(3);
       expect(toastReads.count).toBe(0);
       window.dispatchEvent(new Event("resize"));
+      await frames(3);
+      expect(toastReads.count).toBe(0);
+    });
+
+    it("lets go of the visual viewport when it is released", async () => {
+      setup();
+      await frames(4);
+      handle!.release();
+      const toastReads = countToastReads();
+      await page.viewport(390, 760);
+      window.visualViewport!.dispatchEvent(new Event("resize"));
       await frames(3);
       expect(toastReads.count).toBe(0);
     });

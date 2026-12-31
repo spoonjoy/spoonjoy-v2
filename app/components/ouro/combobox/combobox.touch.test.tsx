@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { Avatar } from "~/components/ouro/avatar/avatar";
 import { Combobox } from "~/components/ouro/combobox/combobox";
 import { act } from "~/lib/ouro/testing/act";
 import { mockInputMetrics } from "~/lib/ouro/testing/fonts";
@@ -1287,6 +1288,27 @@ describe("Combobox on a phone", () => {
     const cy = rect.top + rect.height / 2;
     expect(document.elementFromPoint(cx, cy - 21)?.closest("button")).toBe(remove);
     expect(document.elementFromPoint(cx, cy + 21)?.closest("button")).toBe(remove);
+  });
+
+  const chipCases = (["0.2rem", "0.25rem", "0.3rem"] as const).flatMap((spacing) =>
+    ([["upright", 390, 844], ["on its side", 844, 390]] as const).flatMap(([held, width, height]) => (["ltr", "rtl"] as const).map((dir) => [held, spacing, dir, width, height] as const)),
+  );
+  it.each(chipCases)("rounds a chip's start to fit its avatar's corner on a phone held %s, at a %s --spacing, %s", async (_, spacing, dir, width, height) => {
+    await rotate(width, height);
+    const items = [{ value: "iris", label: "Iris Okafor", media: <Avatar alt="" name="Iris Okafor" size="xs" /> }];
+    const host = await render(<Combobox label="To" multiple items={items} defaultValue={["iris"]} />);
+    host.style.setProperty("--spacing", spacing);
+    host.dir = dir;
+    const chip = host.querySelector<HTMLElement>("[data-ouro-combobox-chip]")!;
+    const face = chip.querySelector<HTMLElement>("[data-ouro-avatar-surface]")!;
+    const [box, at] = [chip.getBoundingClientRect(), face.getBoundingClientRect()];
+    const before = dir === "ltr" ? at.left - box.left : box.right - at.right;
+    // The avatar keeps its 24px, and the space around it is the same at its side as above and below it; 44% is its corner.
+    expect(at.width).toBe(24);
+    expect(before).toBeGreaterThan(0);
+    expect(before).toBeCloseTo(at.top - box.top, 1);
+    expect(before).toBeCloseTo(box.bottom - at.bottom, 1);
+    expect(parseFloat(getComputedStyle(chip).borderTopLeftRadius)).toBeCloseTo(at.width * 0.44 + before, 1);
   });
 });
 

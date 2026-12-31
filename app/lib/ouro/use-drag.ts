@@ -16,14 +16,14 @@ const VELOCITY_WINDOW = 100;
 /** Where a drag is. */
 export interface DragState {
   /**
-   * Movement from the grab point along the axis, in px. 1:1 with the finger; the caller applies `rubberband`.
+   * Movement from the grab point along the axis, in px (or degrees for `axis: "angle"`). 1:1 with the finger; the caller applies `rubberband`.
    *
    * @claim "1:1 with the finger; the caller" registry/ouro/lib/ouro/use-drag.test.tsx verify:testExists(registry/ouro/lib/ouro/use-drag.test.tsx::useDrag > starts once the pointer has moved 10px along the axis, and reports movement from the grab point)
    * @claim "1:1 with the finger; the caller" registry/ouro/lib/ouro/use-drag.test.tsx verify:testExists(registry/ouro/lib/ouro/use-drag.test.tsx::useDrag > gives the gesture up when the other axis wins the first 10px, so the page scrolls)
    */
   delta: number;
   /**
-   * Velocity along the axis in px/ms over the last 100ms, up to this event. Its sign is the direction at release; a finger that paused before lifting reads slower, and one that rested 100ms reads 0.
+   * Velocity along the axis in px/ms (or degrees/ms for `axis: "angle"`) over the last 100ms, up to this event. Its sign is the direction at release; a finger that paused before lifting reads slower, and one that rested 100ms reads 0.
    *
    * @claim "Velocity along the axis in px/ms" registry/ouro/lib/ouro/use-drag.test.tsx verify:testExists(registry/ouro/lib/ouro/use-drag.test.tsx::useDrag > measures velocity over the last 100ms up to the event, in px per millisecond, and calls a fast release a flick)
    * @claim "Its sign is the direction at" registry/ouro/lib/ouro/use-drag.test.tsx verify:testExists(registry/ouro/lib/ouro/use-drag.test.tsx::useDrag > measures velocity over the last 100ms up to the event, in px per millisecond, and calls a fast release a flick)
@@ -48,10 +48,10 @@ export interface DragState {
 
 /** What `useDrag` takes. */
 export interface DragOptions {
-  /** The gesture's axis. */
-  axis: "x" | "y";
+  /** The gesture's axis, or the angle around the element's center. */
+  axis: "x" | "y" | "angle";
   /**
-   * Movement in px before the axis is chosen and the pointer captured.
+   * Movement in px before the axis is chosen and the pointer captured. For `axis: "angle"`, this is arc length at the grab radius.
    * @default 10
    */
   threshold?: number | undefined;
@@ -75,10 +75,11 @@ export interface DragOptions {
   onPress?: ((event: PointerEvent) => void) | undefined;
   /**
    * Called when a press ends without becoming a drag: lifted in place, given up to a
-   * scroll, refused by `onStart`, or replaced by a new press. Settle again here whatever
+   * scroll, refused by `onStart`, or replaced by a new press. Receives the ending pointer
+   * event only when the press lifted or was cancelled. Settle again here whatever
    * `onPress` stopped. Not called when the component unmounts.
    */
-  onPressEnd?: (() => void) | undefined;
+  onPressEnd?: ((event?: PointerEvent) => void) | undefined;
   /** Called once the axis is chosen. Start from where the element is. Return false to refuse the drag. */
   onStart?: ((state: DragState) => boolean | void) | undefined;
   /**
@@ -179,10 +180,28 @@ export function useDrag(options: DragOptions): DragProps {
     gesture.current?.release();
     const element = event.currentTarget;
     const pointer = event.pointerId;
-    const horizontal = latest.current.axis === "x";
-    const along = (at: PointerEvent) => (horizontal ? at.clientX : at.clientY);
-    const across = (at: PointerEvent) => (horizontal ? at.clientY : at.clientX);
-    const origin = along(event.nativeEvent);
+    const axis = latest.current.axis;
+    const angular = axis === "angle";
+    const horizontal = axis === "x";
+    const box = angular ? element.getBoundingClientRect() : undefined;
+    const centerX = box ? box.left + box.width / 2 : 0;
+    const centerY = box ? box.top + box.height / 2 : 0;
+    const pointAngle = (at: PointerEvent) => Math.atan2(at.clientX - centerX, centerY - at.clientY) * (180 / Math.PI);
+    const radius = (at: PointerEvent) => Math.hypot(at.clientX - centerX, at.clientY - centerY);
+    let lastAngle = angular ? pointAngle(event.nativeEvent) : 0;
+    let angularDelta = 0;
+    // Each event is read in the order it happened, and reading the last one again adds nothing.
+    const anglePosition = (at: PointerEvent) => {
+      const current = pointAngle(at);
+      const moved = current - lastAngle;
+      const short = moved - 360 * (Math.sign(moved) * Math.floor(Math.abs(moved / 360) + 0.5) || 0);
+      angularDelta += short;
+      lastAngle = current;
+      return angularDelta;
+    };
+    const along = (at: PointerEvent) => angular ? anglePosition(at) : (horizontal ? at.clientX : at.clientY);
+    const across = (at: PointerEvent) => angular ? radius(at) : (horizontal ? at.clientY : at.clientX);
+    const origin = angular ? 0 : along(event.nativeEvent);
     const crossOrigin = across(event.nativeEvent);
     let samples = [{ position: origin, cross: crossOrigin, time: event.timeStamp }];
     let started = false;
@@ -198,12 +217,12 @@ export function useDrag(options: DragOptions): DragProps {
       const crossVelocity = span ? (across(at) - first!.cross) / span : 0;
       return { delta: along(at) - origin, velocity, flick: Math.abs(velocity) >= FLICK_VELOCITY, crossDelta: across(at) - crossOrigin, crossVelocity, event: at };
     };
-    const release = (silent = false) => {
+    const release = (silent = false, ended?: PointerEvent) => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
       gesture.current = undefined;
-      if (!started && !silent) latest.current.onPressEnd?.();
+      if (!started && !silent) latest.current.onPressEnd?.(ended);
     };
     const move = (moved: PointerEvent) => {
       if (moved.pointerId !== pointer || moved === seen) return;
@@ -220,7 +239,8 @@ export function useDrag(options: DragOptions): DragProps {
         { position: along(moved), cross: across(moved), time: moved.timeStamp },
       ].filter((sample) => moved.timeStamp - sample.time <= VELOCITY_WINDOW);
       if (!started) {
-        const distance = Math.abs(along(moved) - origin);
+        const delta = along(moved) - origin;
+        const distance = angular ? Math.abs(delta) * Math.PI / 180 * crossOrigin : Math.abs(delta);
         const cross = crossAxis === "ignore" ? 0 : Math.abs(across(moved) - crossOrigin);
         if (crossAxis === "follow") {
           // Both axes are the gesture's: it starts once the pointer is `threshold` px away in any direction.
@@ -243,7 +263,7 @@ export function useDrag(options: DragOptions): DragProps {
     const end = (ended: PointerEvent) => {
       if (ended.pointerId !== pointer || ended === seen) return;
       seen = ended;
-      release();
+      release(false, ended);
       if (started) latest.current.onEnd({ ...state(ended), cancelled: ended.type === "pointercancel" });
     };
     latest.current.onPress?.(event.nativeEvent);

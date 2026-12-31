@@ -97,6 +97,37 @@ describe("useDrag", () => {
     expect(calls.end[0]!.delta).toBe(25);
   });
 
+  it("follows the angular axis around the element's center and unwraps across 180 degrees", async () => {
+    const { calls, pad } = await mount({ axis: "angle" });
+    pad.style.height = "200px";
+    const box = pad.getBoundingClientRect();
+    const point = (degrees: number) => {
+      const radians = (degrees * Math.PI) / 180;
+      return [box.left + box.width / 2 + Math.sin(radians) * 80, box.top + box.height / 2 - Math.cos(radians) * 80] as const;
+    };
+    const [startX, startY] = point(170);
+    const [restX, restY] = point(175);
+    const [endX, endY] = point(-170);
+
+    await fire(pad, "pointerdown", startX!, startY!);
+    await fire(pad, "pointermove", restX!, restY!);
+    expect(calls.start).toEqual([]);
+    await fire(pad, "pointermove", endX!, endY!);
+    expect(calls.start).toHaveLength(1);
+    expect(calls.start[0]!.delta).toBeCloseTo(20);
+    expect(calls.start[0]!.velocity).toBeGreaterThan(0);
+    await fire(pad, "pointerup", endX!, endY!);
+  });
+
+  it("passes the ending pointer event to a press that never becomes a drag", async () => {
+    const onPressEnd = vi.fn();
+    const { pad } = await mount({ axis: "angle", onPressEnd });
+    const box = pad.getBoundingClientRect();
+    await fire(pad, "pointerdown", box.left + box.width / 2, box.top);
+    const ended = await fire(pad, "pointerup", box.left + box.width / 2, box.top);
+    expect(onPressEnd).toHaveBeenCalledWith(ended);
+  });
+
   it("gives the gesture up when the other axis wins the first 10px, so the page scrolls", async () => {
     const { calls, pad } = await mount();
     const capture = vi.spyOn(pad, "setPointerCapture");

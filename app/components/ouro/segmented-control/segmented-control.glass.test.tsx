@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 import { SegmentedControl } from "~/components/ouro/segmented-control/segmented-control";
 import { act } from "~/lib/ouro/testing/act";
+import { contrastRatio } from "~/lib/ouro/testing/color";
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -141,6 +142,23 @@ describe("SegmentedControl glass", () => {
       expect(getComputedStyle(group).backdropFilter).toBe("none");
       expect(getComputedStyle(group).backgroundColor).toMatch(/^rgb\(/);
     } finally {
+      await commands.emulateMedia({ contrast: "no-preference" });
+    }
+  });
+
+  it("keeps its selected label readable in light and dark", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    await commands.emulateMedia({ contrast: "more" });
+    try {
+      const { group, segments } = await mount();
+      const label = segments[0]!.querySelector<HTMLElement>('[data-slot="segmented-control-label"]')!;
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        expect(contrastRatio(getComputedStyle(label).color, getComputedStyle(group).backgroundColor), dark ? "dark" : "light").toBeGreaterThanOrEqual(4.5);
+        expect(getComputedStyle(group).backdropFilter).toBe("none");
+      }
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
       await commands.emulateMedia({ contrast: "no-preference" });
     }
   });

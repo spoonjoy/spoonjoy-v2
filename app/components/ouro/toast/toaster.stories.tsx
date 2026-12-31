@@ -7,13 +7,13 @@ import { toast } from "~/lib/ouro/toast";
 // Layout here uses inline styles and the theme's CSS variables (shadcn's names).
 
 function Surface({ children }: { children: ReactNode }) {
+  // On a phone a toast at the top lies along this frame's edge, so the two take one corner.
   return (
     <div
+      className="rounded-ouro-lg border border-solid border-border"
       style={{
         background: "var(--background)",
         color: "var(--foreground)",
-        border: "1px solid var(--border)",
-        borderRadius: "calc(var(--radius) + 4px)",
         padding: 24,
         display: "flex",
         flexWrap: "wrap",

@@ -192,6 +192,37 @@ describe("keepClear", () => {
     await expect.poll(() => above(join)).toBe(8);
   });
 
+  it("measures again when only the visual viewport reports that the page grew (#7780)", async () => {
+    const join = control("right: auto; left: 16px");
+    const silence = (event: Event) => event.stopImmediatePropagation();
+    addEventListener("resize", silence);
+    try {
+      start();
+      await page.viewport(390, 844);
+      window.visualViewport!.dispatchEvent(new Event("resize"));
+      await expect.poll(() => above(join)).toBe(8);
+    } finally {
+      removeEventListener("resize", silence);
+    }
+  });
+
+  it("follows the window, and lets go of it, where the browser has no visual viewport", async () => {
+    vi.stubGlobal("visualViewport", null);
+    try {
+      const join = control("right: auto; left: 16px");
+      const release = start();
+      await page.viewport(390, 844);
+      await expect.poll(() => above(join)).toBe(8);
+      release();
+      window.dispatchEvent(new Event("resize"));
+      // The keeper would measure at the end of a frame, so look after a few.
+      for (let i = 0; i < 3; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(bottom()).toBe(24);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("measures a resize after the page has laid out, not inside the listener", async () => {
     control();
     start();
@@ -229,7 +260,8 @@ describe("keepClear", () => {
     join.style.display = "";
     const wide = control("right: auto; left: 16px");
     await page.viewport(390, 844);
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(bottom()).toBe(24);
     expect(above(wide)).toBeLessThan(8);
   });

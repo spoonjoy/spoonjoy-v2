@@ -2,7 +2,7 @@
 
 Generated from the source beside it and installed with it, so the two match.
 
-Body text in the theme's type scale and colors. Renders a `<p>` by default. It wraps with `text-wrap: pretty`, and holds a long last word to the word before it, so a paragraph does not end on one stranded word.
+Body text in the theme's type scale and colors. Renders a `<p>` by default. Its lines fill the width they have, and end where the next word doesn't fit.
 
 ```tsx
 import { Text } from "@/components/ouro/text/text";
@@ -21,7 +21,7 @@ Props (* is required):
 - align: "start" | "center" | "end" = inherited. Alignment in writing direction.
 - as: "p" | "span" | "div" = "p". The element to render. Use `span` inside other text, `div` around block content.
 - children*: ReactNode. The text. Inline elements such as `<strong>` and `<a>` are fine inside.
-- className: string. Layout only: margins, width, grid placement (`mt-2`, `max-w-prose`). Appearance classes warn in development; use `size`, `tone` and `align`.
+- className: string. Layout only: margins, width, grid placement (`mt-2`, `col-span-2`). Appearance classes warn in development; use `size`, `tone` and `align`.
 - ref: Ref<HTMLElement>. Reaches the rendered element.
 - size: "sm" | "md" | "lg" = "md". Type size from the theme.
 - tone: "primary" | "secondary" | "destructive" | "success" | "warning" | "default" | "muted" = "default". Text color: `default` foreground, `muted` for secondary text, or a tone for status text (`destructive` for an error). `secondary` is the same as `muted`, because shadcn's `--secondary` is a surface color, not a text color.

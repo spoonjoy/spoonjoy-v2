@@ -523,6 +523,9 @@ describe("Avatar", () => {
       const box = avatar.getBoundingClientRect();
       expect([box.width, box.height]).toEqual([named.width, named.height]);
       expect(avatar.querySelector('[data-ouro="skeleton"]')!.getBoundingClientRect().width).toBe(box.width);
+      expect(getComputedStyle(avatar.querySelector('[data-ouro="skeleton"]')!).borderTopLeftRadius).toBe(getComputedStyle(fallback).borderTopLeftRadius);
+      // The fallback does the clipping: the skeleton's own clip would cut a second, different corner.
+      expect(avatar.querySelector<HTMLElement>('[data-ouro="skeleton"]')!.style.clipPath).toBe("none");
     }
     const busy = (await render(<Avatar name={null} nameLoadingLabel="Nom en cours" presence="busy" presenceLabel="Occupé" />)).avatar;
     expect(busy.getAttribute("aria-label")).toBe("Nom en cours, Occupé");

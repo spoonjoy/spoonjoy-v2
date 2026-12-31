@@ -227,7 +227,7 @@ export function PopoverDescription(props: Omit<BasePopover.Description.Props, "c
       data-slot="popover-description"
       {...props}
       data-ouro-popover-description=""
-      className="m-0 text-sm leading-5 text-pretty text-muted-foreground"
+      className="m-0 text-sm leading-5 text-muted-foreground"
     />
   );
 }

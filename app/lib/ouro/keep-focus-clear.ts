@@ -372,18 +372,31 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
   document.addEventListener("keydown", onKeyDown, true);
   // A resize is measured once the page has laid out, in a one-shot observer's first delivery, rather than inside the listener where the reads lay the page out early.
   let afterLayout: ResizeObserver | undefined;
-  const onResize = () => {
-    if (typeof ResizeObserver === "undefined") return refresh();
+  // An open iPhone Duo reports a page's last growth on the visual viewport alone (#7780). A pinch or an on-screen keyboard
+  // resizes that too, and `innerHeight` with it, while the page keeps its size: the stack is not measured against those.
+  const pageSize = () => `${root.clientWidth}x${root.clientHeight}`;
+  let measured = pageSize();
+  let windowResized = false;
+  const resized = () => {
+    const size = pageSize();
+    if (windowResized || size !== measured) refresh();
+    measured = size;
+    windowResized = false;
+  };
+  const onResize = ({ target }: Event) => {
+    windowResized ||= target === window;
+    if (typeof ResizeObserver === "undefined") return resized();
     if (afterLayout) return;
     const observer = new ResizeObserver(() => {
       observer.disconnect();
       afterLayout = undefined;
-      refresh();
+      resized();
     });
     afterLayout = observer;
     observer.observe(document.documentElement);
   };
   addEventListener("resize", onResize);
+  window.visualViewport?.addEventListener("resize", onResize);
   viewport.addEventListener("transitionend", refresh);
   // The edge is read on a frame of its own, so a stack that was not yet at the bottom when focus landed is judged when it is.
   const edgeWatch = new MutationObserver(later);
@@ -407,6 +420,7 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
       removeEventListener("resize", onResize);
+      window.visualViewport?.removeEventListener("resize", onResize);
       afterLayout?.disconnect();
       viewport.removeEventListener("transitionend", refresh);
       restorePadding();

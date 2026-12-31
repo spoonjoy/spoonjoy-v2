@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { expect } from "../ouro-fixtures";
 
 /**
  * Opens one Storybook story on its own, by story id (for example
@@ -226,4 +227,20 @@ export async function tapKeepsCancelledClick(page: Page): Promise<boolean> {
     for (const probe of probes) probe.remove();
     return kept;
   });
+}
+
+/**
+ * Presses `key` on what has focus in the open `popup`, which closes it and gives focus back to `trigger`, and holds the key down as it
+ * does: Enter closes the popup as it goes down, and Space as it comes up. The popup stays closed, and a fresh press of the key opens it.
+ */
+export async function closesWithHeldKey(page: Page, key: "Enter" | "Space", popup: Locator, trigger: Locator): Promise<void> {
+  await page.keyboard.down(key);
+  if (key === "Enter") await expect(trigger).toBeFocused();
+  // Playwright marks a key pressed again before its release as a repeat, as a held key is.
+  for (let repeat = 0; repeat < 3; repeat++) await page.keyboard.down(key);
+  await page.keyboard.up(key);
+  await expect(popup).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press(key);
+  await expect(popup).toBeVisible();
 }

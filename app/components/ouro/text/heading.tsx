@@ -39,9 +39,9 @@ export interface HeadingProps extends Omit<HTMLAttributes<HTMLHeadingElement>, "
   size?: HeadingSize | (string & { 'Use "sm", "md", "lg", "xl", "2xl", "display" or "inherit" to match the surrounding text': never }) | undefined;
   /**
    * Cuts the heading to one line with an ellipsis, as a list row or a title bar needs. A heading
-   * otherwise balances its lines, which would wrap it again, so `truncate` drops the balancing.
+   * otherwise wraps as text does.
    * @default false
-   * @claim "Cuts the heading to one line" registry/ouro/components/ouro/text/heading.test.tsx verify:testExists(registry/ouro/components/ouro/text/heading.test.tsx::Heading > cuts to one line with an ellipsis with truncate, without balancing it back onto two)
+   * @claim "Cuts the heading to one line" registry/ouro/components/ouro/text/heading.test.tsx verify:testExists(registry/ouro/components/ouro/text/heading.test.tsx::Heading > cuts to one line with an ellipsis with truncate, and otherwise wraps as text does)
    */
   truncate?: boolean | undefined;
   /** Alignment in writing direction. @default inherited */
@@ -142,7 +142,7 @@ export function Heading(props: HeadingProps): JSX.Element {
   const Tag = `h${level}` as const;
   const classes = cn(
     "[@layer_ouro-reset]:m-0 font-[family-name:var(--font-heading,inherit)] font-semibold text-foreground",
-    truncate ? "truncate [text-wrap-style:auto]" : "text-balance",
+    truncate && "truncate",
     sizes[size],
     align && alignClasses[align],
     className,

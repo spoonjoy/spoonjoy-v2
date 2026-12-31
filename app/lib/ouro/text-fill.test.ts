@@ -139,15 +139,18 @@ describe("fillWidenedText", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it("keeps a closed dialog's marks, and measures what changed once it opens", async () => {
+  it.each([
+    ["closed", "hidden"],
+    ["closing", "data-closed"],
+  ])("keeps a %s dialog's marks, and measures what changed once it opens", async (_, attribute) => {
     popup.innerHTML = `<p>${prose}</p>`;
     stop = fillWidenedText(popup);
     await drawn();
-    popup.hidden = true;
+    popup.setAttribute(attribute, "");
     popup.insertAdjacentHTML("beforeend", `<p>${prose}</p>`);
     await drawn();
     expect(marked()).toEqual([true, false]);
-    popup.hidden = false;
+    popup.removeAttribute(attribute);
     await expect.poll(marked).toEqual([true, true]);
   });
 });

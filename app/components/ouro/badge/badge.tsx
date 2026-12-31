@@ -162,7 +162,7 @@ const interactive =
 // tabular-nums alone already sets font-variant-numeric: a second, bracketed copy of the same property was dead weight.
 const countClass =
   "h-ouro-4 min-w-ouro-4 justify-center gap-0 rounded-full px-[3px] text-[0.625rem] leading-none font-semibold tabular-nums " +
-  "[--ouro-bd:transparent] [--ouro-bg:var(--ouro-count,#c50f1f)] text-white contrast-more:[--ouro-bd:currentColor]";
+  "bdt [--ouro-bd:transparent] [--ouro-bg:var(--ouro-count,#c50f1f)] text-white contrast-more:[--ouro-bd:currentColor]";
 const countOverlayClass = "absolute end-(--ouro-count-x,-6px) top-(--ouro-count-y,-4px) z-10";
 
 // `soft` text is the tone mixed 20% toward the foreground, as on Button, so it keeps
@@ -171,20 +171,20 @@ const countOverlayClass = "absolute end-(--ouro-count-x,-6px) top-(--ouro-count-
 // below, so Button (which shares the same two formulas byte for byte) and every tone here
 // collapse onto one pair of generated rules instead of one pair per tone.
 const softToneClass =
-  "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--ouro-tone)_10%,transparent)] text-[color-mix(in_oklab,var(--ouro-tone)_80%,var(--foreground))] " +
+  "bdt [--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--ouro-tone)_10%,transparent)] text-[color-mix(in_oklab,var(--ouro-tone)_80%,var(--foreground))] " +
   "[:is([data-scroll-viewport],[data-ouro-message-list-scroller])_&]:text-[color-mix(in_oklab,var(--ouro-tone)_70%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]";
 const outlineToneClass = "[--ouro-bd:color-mix(in_oklab,var(--ouro-tone)_45%,transparent)] [--ouro-bg:transparent]";
 const looks = {
   solid: {
-    primary: "[--ouro-bd:transparent] [--ouro-bg:var(--primary)] text-primary-foreground",
-    secondary: "[--ouro-bd:transparent] [--ouro-bg:var(--secondary)] text-secondary-foreground",
-    destructive: "[--ouro-bd:transparent] [--ouro-bg:var(--destructive)] text-destructive-foreground",
-    success: "[--ouro-bd:transparent] [--ouro-bg:var(--success)] text-success-foreground",
-    warning: "[--ouro-bd:transparent] [--ouro-bg:var(--warning)] text-warning-foreground",
+    primary: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--primary)] text-primary-foreground",
+    secondary: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--secondary)] text-secondary-foreground",
+    destructive: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--destructive)] text-destructive-foreground",
+    success: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--success)] text-success-foreground",
+    warning: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--warning)] text-warning-foreground",
   },
   soft: {
     primary: `${softToneClass} [--ouro-tone:var(--primary)]`,
-    secondary: "[--ouro-bd:transparent] [--ouro-bg:var(--muted)] text-foreground contrast-more:[--ouro-bd:currentColor]",
+    secondary: "bdt [--ouro-bd:transparent] [--ouro-bg:var(--muted)] text-foreground contrast-more:[--ouro-bd:currentColor]",
     destructive: `${softToneClass} [--ouro-tone:var(--destructive)]`,
     success: `${softToneClass} [--ouro-tone:var(--success)]`,
     warning: `${softToneClass} [--ouro-tone:var(--warning)]`,

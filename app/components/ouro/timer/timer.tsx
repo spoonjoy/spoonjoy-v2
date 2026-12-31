@@ -261,7 +261,7 @@ export function Timer(props: TimerProps): JSX.Element {
     </Button>
   ) : null;
   const running = `${label} · ${lengthOf(timer.duration)}`;
-  const captionLayout = cn("col-start-1 row-start-1 m-0 min-w-0 text-sm leading-5 font-medium wrap-anywhere", variant === "ring" && "text-center text-balance");
+  const captionLayout = cn("col-start-1 row-start-1 m-0 min-w-0 text-sm leading-5 font-medium wrap-anywhere", variant === "ring" && "text-center");
   // The caption's place is as tall as the tallest of its three lines, so the buttons stay put when it changes under a hand.
   const caption = (
     <div data-slot="timer-caption-place" className={cn("grid min-w-0", variant === "plain" ? "items-end" : "items-start")}>

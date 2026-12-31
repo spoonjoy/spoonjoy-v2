@@ -3,7 +3,6 @@
 import type { HTMLAttributes, JSX, ReactNode, Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
-import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Heading } from "~/components/ouro/text/heading";
 
@@ -15,7 +14,7 @@ export interface PageHeaderOwnProps {
   eyebrow?: ReactNode;
   /** A short sentence under the title. */
   description?: ReactNode;
-  /** The page's actions, such as Edit and Share buttons: beside the heading where they fit, below it on phones and in narrow panes. */
+  /** The page's actions, such as Edit and Share buttons: level with the title where they fit, on a row of their own below when they need more room. */
   actions?: ReactNode;
   /**
    * A trail above everything else, such as a `Breadcrumb`.
@@ -58,10 +57,31 @@ export interface PageHeaderOwnProps {
 /** Props for {@link PageHeader}: its own props and the `<div>` attributes it passes through. */
 export type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, keyof PageHeaderOwnProps> & PageHeaderOwnProps;
 
+// A plain button has no edge of its own, so its icon or label, not its box, starts in line with the text above. The plain
+// buttons that lead the actions each pull back by their own inset, and give it back when another follows, so whichever one
+// starts a line is in step and the spaces between them stay. `menu` is ColorSchemeToggle's one-button form. An open menu
+// puts empty spans (focus guards and an owner) beside its trigger, so those don't count.
+const plainStartClass =
+  "[&>[data-ouro=button][data-variant=plain]]:[--ouro-lead:var(--ouro-button-px)] " +
+  "[&>[data-ouro=button][data-variant=plain]:is([aria-label],[aria-labelledby]):has(>[data-ouro-label]>svg:only-child)]:[--ouro-lead:calc((var(--ouro-button-h)-1.25em)/2)] " +
+  "[&>[data-variant=menu]]:[--ouro-lead:calc((var(--ouro-size-11)-var(--ouro-size-5))/2)] " +
+  "[&>:is([data-ouro=button][data-variant=plain],[data-variant=menu]):not(:not([data-ouro=button][data-variant=plain],[data-variant=menu],span:empty)~*)]:-ms-(--ouro-lead) " +
+  "[&>:is([data-ouro=button][data-variant=plain],[data-variant=menu]):has(~:is([data-ouro=button][data-variant=plain],[data-variant=menu]):not(:not([data-ouro=button][data-variant=plain],[data-variant=menu],span:empty)~*))]:me-(--ouro-lead)";
+
+// An invisible letter in the title's type, taking no width: the actions centre on it and its baseline meets the title's,
+// so they are level with the title's first line at every size.
+const titleLineClass =
+  "before:invisible before:-me-2 before:w-0 before:font-[family-name:var(--font-heading,inherit)] before:font-semibold before:content-['i']";
+const titleLineSizes = {
+  xl: "before:text-2xl",
+  "2xl": "before:text-3xl",
+  display: "before:text-[2.5rem] before:leading-[1.35] sm:before:text-6xl",
+};
+
 /**
  * The top of a page: its title with an optional line above it (`eyebrow`), a description
  * under it, the page's actions beside it, and a trail and an image above. The actions move
- * below the heading on phones or when they would split a title word. The title is the page's
+ * below the heading when they need more room or would split a title word. The title is the page's
  * `<h1>`, in the theme's heading font; with `level={2}` the header heads a section instead.
  *
  * Use `Heading` instead for a plain title with nothing around it, and `Card` for a block of
@@ -77,7 +97,7 @@ export type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, keyof PageHea
  *   description="Your plan, invoices and payment method."
  *   actions={<Button>Change plan</Button>}
  * />
- * @claim "The actions move below the heading" registry/ouro/components/ouro/page-header/page-header.test.tsx verify:testExists(registry/ouro/components/ouro/page-header/page-header.test.tsx::PageHeader > moves actions below the heading before a title word splits in a narrow pane on a wide screen) verify:testExists(registry/ouro/components/ouro/page-header/page-header.test.tsx::PageHeader > puts the actions beside the title on a wide screen and under it on a phone)
+ * @claim "The actions move below the heading" registry/ouro/components/ouro/page-header/page-header.test.tsx verify:testExists(registry/ouro/components/ouro/page-header/page-header.test.tsx::PageHeader > moves actions below the heading before a title word splits in a narrow pane on a wide screen)
  */
 export function PageHeader(props: PageHeaderProps): JSX.Element {
   const {
@@ -102,6 +122,7 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
   } = props;
   const level = levelProp === 2 ? 2 : 1;
   const size = sizeProp === "lg" ? "lg" : "md";
+  const titleSize = size === "lg" ? "display" : level === 1 ? "2xl" : "xl";
   useAppearanceClassNameCheck(
     "PageHeader",
     className,
@@ -141,29 +162,31 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
           {media}
         </div>
       ) : null}
-      <div data-slot="page-header-row" className="grid min-w-0 gap-4 sm:flex sm:flex-wrap sm:items-end">
-        {/* Wrap the actions at the heading's longest word, then let even that word break if it exceeds the pane. */}
-        <div data-slot="page-header-heading" className="grid min-w-0 gap-2 sm:flex sm:flex-[1_1_min-content] sm:flex-col">
-          {eyebrow != null ? (
-            <p data-slot="page-header-eyebrow" className={"m-0 text-sm leading-5 font-medium text-muted-foreground"}>
-              {eyebrow}
-            </p>
-          ) : null}
-          <Heading data-slot="page-header-title" level={level} size={size === "lg" ? "display" : level === 1 ? "2xl" : "xl"} className="min-w-0 break-words">
-            {title}
-          </Heading>
-          {description != null ? (
-            <div data-slot="page-header-description" className={"max-w-prose text-base leading-7 text-muted-foreground"}>
-              {holdLastWords(description)}
+      <div data-slot="page-header-content" className="grid min-w-0 gap-2">
+        {eyebrow != null ? (
+          <p data-slot="page-header-eyebrow" className={"m-0 text-sm leading-5 font-medium text-muted-foreground"}>
+            {eyebrow}
+          </p>
+        ) : null}
+        <div data-slot="page-header-row" className="flex min-w-0 flex-wrap items-baseline gap-4">
+          {/* The actions wrap when they would split the heading's longest word or leave it a sliver; a word wider than the pane still breaks. */}
+          <div data-slot="page-header-heading" className="flex min-w-[min(50%,11rem)] flex-[1_1_min-content] flex-col gap-2">
+            <Heading data-slot="page-header-title" level={level} size={titleSize} className="min-w-0 break-words">
+              {title}
+            </Heading>
+            {description != null ? (
+              <div data-slot="page-header-description" className={"text-base leading-7 text-muted-foreground"}>
+                {description}
+              </div>
+            ) : null}
+            {children != null ? <div data-slot="page-header-extra" className="min-w-0 pt-1">{children}</div> : null}
+          </div>
+          {actions != null ? (
+            <div data-slot="page-header-actions" className={`flex max-w-full flex-none flex-wrap items-center gap-2 ${titleLineClass} ${titleLineSizes[titleSize]} ${plainStartClass}`}>
+              {actions}
             </div>
           ) : null}
-          {children != null ? <div data-slot="page-header-extra" className="min-w-0 pt-1">{children}</div> : null}
         </div>
-        {actions != null ? (
-          <div data-slot="page-header-actions" className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
-            {actions}
-          </div>
-        ) : null}
       </div>
     </div>
   );

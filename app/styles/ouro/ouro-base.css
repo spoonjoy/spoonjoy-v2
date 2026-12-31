@@ -301,7 +301,7 @@
   --ouro-glass-tint: 12%;
   --ouro-glass-rim: rgb(255 255 255 / 0.3);
   --ouro-glass-edge: rgb(8 6 4 / 0.35);
-  --ouro-glass-solid: #e9e6e1;
+  --ouro-glass-solid: var(--popover);
   --ouro-count: #d13438;
 }
 
@@ -373,17 +373,8 @@
     --corner-shape: var(--ouro-corner-shape);
     corner-shape: var(--ouro-corner-shape);
   }
-  /* Body copy in an Ouro component avoids a last line of one word, and its headings and row titles balance their lines. In the base layer, so a text-wrap utility on the element, or the app's own rule, wins. */
   [data-ouro] {
-    text-wrap-style: pretty;
     --default-transition-timing-function: var(--ouro-ease-out);
-  }
-  [data-ouro] :is(h1, h2, h3, h4, h5, h6, [role="heading"], [data-slot="item-title"]), :is(h1, h2, h3, h4, h5, h6, [role="heading"])[data-ouro] {
-    text-wrap-style: balance;
-  }
-  /* A message list measures and scrolls to row heights, and WebKit's pretty wrapping shifts them by a pixel or two, so its rows keep the browser's own wrapping. */
-  [data-ouro="message-list"] :is([data-ouro], [role="heading"], [data-slot="item-title"]) {
-    text-wrap-style: auto;
   }
   /* A very wide screen at 1x (a 4K display at 100%, 3840px across) reads at a laptop's size: the root grows one step
      at 150rem (2400px) and another at 200rem (3200px), then stops, so rem-sized type, gutters and columns grow a
@@ -493,30 +484,31 @@
    --ouro-check-radius and --ouro-check-corner-shape. Unset, they are Ouro's lg and md steps (rounded-ouro-lg,
    rounded-ouro-md) and the sm step in the theme's corner shape. --ouro-control-r is the radius, for a part that
    rounds to match (a stepper inside a field); --ouro-sq-r is the same radius under its older name.
-   Both stop at half the control's height (--ouro-control-cap, from the height variable the control sets), so a capsule's
+   Both stop at half the control's height (from the height variable the control sets), so a capsule's
    ends are squircles that meet: corner-shape draws the same at that radius, and where it is missing squircleCorners() draws it. */
+/* A control is the frame of what nests in it (rounded-ouro-inner), whatever frame it sits in itself. */
 @utility rounded-ouro-control {
-  --ouro-control-cap: calc(var(--ouro-control-h, var(--ouro-button-h, var(--ouro-toggle-h, var(--ouro-segmented-h, 19998px)))) / 2);
-  --ouro-sq-r: min(calc(var(--ouro-control-radius, var(--radius)) * var(--ouro-radius-scale, 1)), var(--ouro-control-cap));
+  --ouro-sq-r: min(calc(var(--ouro-control-radius, var(--radius)) * var(--ouro-radius-scale, 1)), calc(var(--ouro-control-h, var(--ouro-button-h, var(--ouro-toggle-h, var(--ouro-segmented-h, 19998px)))) / 2));
   --ouro-control-r: calc(var(--ouro-sq-r));
+  --ouro-fr: var(--ouro-control-r);
   --corner-shape: var(--ouro-control-corner-shape, var(--ouro-corner-shape));
   border-radius: var(--ouro-control-r);
   corner-shape: var(--ouro-control-corner-shape, var(--ouro-corner-shape));
 }
 
 @utility rounded-ouro-control-md {
-  --ouro-control-cap: calc(var(--ouro-control-h, var(--ouro-button-h, var(--ouro-toggle-h, var(--ouro-segmented-h, 19998px)))) / 2);
-  --ouro-sq-r: min(calc(var(--ouro-control-radius, var(--radius) * 0.8) * var(--ouro-radius-scale, 1)), var(--ouro-control-cap));
+  --ouro-sq-r: min(calc(var(--ouro-control-radius, var(--radius) * 0.8) * var(--ouro-radius-scale, 1)), calc(var(--ouro-control-h, var(--ouro-button-h, var(--ouro-toggle-h, var(--ouro-segmented-h, 19998px)))) / 2));
   --ouro-control-r: calc(var(--ouro-sq-r));
   --corner-shape: var(--ouro-control-corner-shape, var(--ouro-corner-shape));
   border-radius: var(--ouro-control-r);
   corner-shape: var(--ouro-control-corner-shape, var(--ouro-corner-shape));
 }
 
-/* A frame's inner corner: its outer radius less the inset, clamped to zero. */
+/* A frame's inner corner: its outer radius less the inset, clamped to zero. With no frame set it is the md step. --theme()
+   writes the step's own value here, as rounded-ouro-md does, so both follow an app's step and a --radius set on part of the page. */
 @utility rounded-ouro-inner {
   --corner-shape: inherit;
-  border-radius: max(0px, calc(var(--ouro-fr, var(--radius-ouro-md)) - var(--ouro-fi, 0px)));
+  border-radius: max(0px, calc(var(--ouro-fr, --theme(--radius-ouro-md)) - var(--ouro-fi, 0px)));
   corner-shape: var(--corner-shape, var(--ouro-corner-shape));
 }
 
@@ -658,11 +650,26 @@
    contrast checker such as axe can read its label against its background. --ouro-state is registered, so a change of state fades
    over --ouro-duration-fast. Under the squircle fallback the border's layer overlaps the padding box along the corner arcs, so
    the wash paints there too. A border that is flat or transparent paints its own colour in the layer (--sq-bc), so the tint is
-   drawn once; a translucent outline border (bdw, which sets --sq-w) keeps the state mix in the layer and a thinner overlap (--sq-seam). */
+   drawn once; a translucent outline border (bdw, which sets --sq-w) keeps the state mix in the layer and a thinner overlap (--sq-seam).
+   Under a transparent border (bdt) the wash is one layer over the whole border box: in two pieces, the press scale leaves their
+   shared edge partway through a device pixel, and a line of the unwashed colour shows there (#7348). So the border mixes in 0%.
+   The control sets --ouro-bd itself, so under an older copy of this file it still has no outline. */
 @property --ouro-state {
   syntax: "<percentage>";
   inherits: false;
   initial-value: 0%;
+}
+@property --ouro-wash-clip {
+  syntax: "*";
+  inherits: false;
+}
+@property --ouro-wash-b {
+  syntax: "*";
+  inherits: false;
+}
+@utility bdt {
+  --ouro-wash-clip: border-box;
+  --ouro-wash-b: 0%;
 }
 @utility state-layer {
   border-color: var(--ouro-bd);
@@ -679,8 +686,8 @@
 @utility state-wash {
   /* gradient-ok: one flat colour, the state layer, not a drawn gradient. fade-ok: a flat tint on a control, over no picture. */
   background-image: linear-gradient(color-mix(in srgb, currentColor var(--ouro-state), transparent) 0 0), none;
-  background-clip: padding-box, border-box;
-  border-color: color-mix(in srgb, currentColor var(--ouro-state), var(--ouro-bd));
+  background-clip: var(--ouro-wash-clip, padding-box), border-box;
+  border-color: color-mix(in srgb, currentColor var(--ouro-wash-b, var(--ouro-state)), var(--ouro-bd));
   --sq-bc: var(--sq-w, var(--ouro-bd));
 }
 /* A trigger whose sheet is still loading (aria-busy) is drawn pressed: one rule on the attribute, so no utility gains a twin. */
@@ -689,8 +696,8 @@
     --ouro-state: var(--ouro-state-pressed, 14%);
     /* gradient-ok: one flat colour, the state layer, not a drawn gradient. fade-ok: a flat tint on a control, over no picture. */
     background-image: linear-gradient(color-mix(in srgb, currentColor var(--ouro-state), transparent) 0 0), none;
-    background-clip: padding-box, border-box;
-    border-color: color-mix(in srgb, currentColor var(--ouro-state), var(--ouro-bd));
+    background-clip: var(--ouro-wash-clip, padding-box), border-box;
+    border-color: color-mix(in srgb, currentColor var(--ouro-wash-b, var(--ouro-state)), var(--ouro-bd));
     --sq-bc: var(--sq-w, var(--ouro-bd));
   }
 }

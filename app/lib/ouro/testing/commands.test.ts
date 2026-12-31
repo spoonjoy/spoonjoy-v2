@@ -1,4 +1,4 @@
-import { commands, server } from "vitest/browser";
+import { cdp, commands, server, userEvent } from "vitest/browser";
 import { expect, test, vi } from "vitest";
 
 test("projectDefaultViewport reads the page's own unconfigured viewport instead of a hardcoded guess", async () => {
@@ -163,6 +163,232 @@ test("pointerPress click presses and releases in one command, leaving the page's
     document.documentElement.style.removeProperty("scroll-padding-top");
     window.scrollTo({ top: 0, behavior: "instant" });
     page.remove();
+  }
+});
+
+const PAGE_EVENTS = ["pointermove", "pointerdown", "pointerup", "pointercancel", "click", "keydown", "dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend"];
+
+/** A draggable with a button under it, on a page that accepts a drop anywhere, and the events the page sees. */
+function dragPage() {
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:0;top:0;";
+  host.innerHTML = '<div data-drag-here draggable="true" style="width:200px;height:40px">Drag</div><button data-press-here style="width:200px;height:40px">Press</button>';
+  document.body.append(host);
+  const events: string[] = [];
+  const log = (event: Event) => events.push(event.type);
+  for (const type of PAGE_EVENTS) window.addEventListener(type, log, true);
+  // A page hears `drop` only where it accepts one.
+  const accept = (event: Event) => event.preventDefault();
+  for (const type of ["dragenter", "dragover"]) window.addEventListener(type, accept, true);
+  const frame = window.frameElement!.getBoundingClientRect();
+  const at = (x: number, y = 20): [number, number] => [frame.left + x, frame.top + y];
+  return {
+    events,
+    at,
+    /** Presses the button twice, and expects both presses and nothing of an old drag. */
+    async expectPresses() {
+      events.length = 0;
+      for (let press = 0; press < 2; press++) await commands.pointerPress({ selector: "[data-press-here]", action: "click" });
+      const pressed = ["pointerdown", "pointerup", "click"];
+      await expect.poll(() => events.filter((type) => type !== "pointermove")).toEqual([...pressed, ...pressed]);
+    },
+    async done() {
+      await commands.resetPointer();
+      for (const type of PAGE_EVENTS) window.removeEventListener(type, log, true);
+      for (const type of ["dragenter", "dragover"]) window.removeEventListener(type, accept, true);
+      host.remove();
+    },
+  };
+}
+
+async function frames(count: number) {
+  for (let frame = 0; frame < count; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+/** Sends mouse input Playwright does not know of (Chromium only). Chromium may not answer a move once a drag has started, so nothing waits for it. */
+function rawMouse(type: "mouseMoved" | "mousePressed", [x, y]: [number, number], buttons: number) {
+  cdp().send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }).catch(() => {});
+}
+
+test("resetPointer ends a native drag Playwright does not know of, so the next presses arrive", async (context) => {
+  context.skip(server.browser !== "chromium", "CDP is Chromium only");
+  const { events, at, expectPresses, done } = dragPage();
+  try {
+    // The page hears dragstart before the browser's drag takes hold, and a press in between still arrives. So each try starts again.
+    await expect
+      .poll(async () => {
+        await commands.resetPointer();
+        events.length = 0;
+        rawMouse("mouseMoved", at(20), 0);
+        rawMouse("mousePressed", at(20), 1);
+        for (const x of [30, 40, 60, 80]) rawMouse("mouseMoved", at(x), 1);
+        await expect.poll(() => events).toContain("dragstart");
+        await frames(2);
+        events.length = 0;
+        await commands.pointerPress({ selector: "[data-press-here]", action: "click" });
+        return events;
+      })
+      .toEqual([]);
+
+    await commands.resetPointer();
+    await frames(2);
+    expect(events).not.toContain("drop");
+    await expectPresses();
+  } finally {
+    await done();
+  }
+});
+
+test("resetPointer ends a drag the mouse still holds, with no drop, so the next presses arrive", async () => {
+  const { events, at, expectPresses, done } = dragPage();
+  try {
+    // Let go here, the same drag drops.
+    await commands.drag({ from: at(20), to: at(80, 60), steps: 4, durationMs: 0 });
+    await expect.poll(() => events).toContain("drop");
+    events.length = 0;
+    await commands.drag({ from: at(20), to: at(80, 60), steps: 4, durationMs: 0, hold: true });
+    await expect.poll(() => events).toContain("dragstart");
+    await commands.resetPointer();
+    await frames(2);
+    expect(events).not.toContain("drop");
+    await expectPresses();
+  } finally {
+    await done();
+  }
+});
+
+test("resetPointer releases a button left down on a draggable, and no drag opens after it", async () => {
+  const { expectPresses, done } = dragPage();
+  try {
+    await commands.pointerPress({ selector: "[data-drag-here]", action: "down" });
+    await commands.resetPointer();
+    await expectPresses();
+  } finally {
+    await done();
+  }
+});
+
+test("resetPointer releases the right and middle buttons too, alone or with another", async () => {
+  const { expectPresses, done } = dragPage();
+  const noMenu = (event: Event) => event.preventDefault();
+  window.addEventListener("contextmenu", noMenu);
+  try {
+    for (const buttons of [["right"], ["middle"], ["left", "right"], ["right", "left"], ["left", "middle"], ["middle", "left"], ["middle", "right"]] as const) {
+      for (const button of buttons) await commands.pointerPress({ selector: "[data-press-here]", action: "down", button });
+      await commands.resetPointer();
+      await expectPresses();
+    }
+  } finally {
+    await done();
+    window.removeEventListener("contextmenu", noMenu);
+  }
+});
+
+test("resetPointer ends a drag that a move still running opens", async (context) => {
+  context.skip(server.browser !== "chromium", "CDP is Chromium only");
+  const { events, at, expectPresses, done } = dragPage();
+  // The page is slow to handle the move that opens the drag, so resetPointer has begun by the time it opens.
+  let slow = false;
+  const stall = () => {
+    if (!slow) return;
+    slow = false;
+    const until = performance.now() + 300;
+    while (performance.now() < until);
+  };
+  window.addEventListener("mousemove", stall, true);
+  try {
+    // Opens the session, so the moves below are sent at once.
+    await cdp().send("Browser.getVersion");
+    for (let round = 0; round < 3; round++) {
+      await commands.pointerPress({ selector: "[data-drag-here]", action: "down" });
+      events.length = 0;
+      slow = true;
+      for (const x of [120, 140, 160]) rawMouse("mouseMoved", at(x), 1);
+      await commands.resetPointer();
+      expect(events).toContain("dragstart");
+      expect(events).not.toContain("drop");
+      await expectPresses();
+    }
+  } finally {
+    window.removeEventListener("mousemove", stall, true);
+    await done();
+  }
+});
+
+test("resetPointer ends a drag the page has only just heard start, before it takes hold", async (context) => {
+  context.skip(server.browser !== "chromium", "CDP is Chromium only");
+  const { events, at, expectPresses, done } = dragPage();
+  try {
+    for (let round = 0; round < 8; round++) {
+      events.length = 0;
+      rawMouse("mouseMoved", at(20), 0);
+      rawMouse("mousePressed", at(20), 1);
+      for (const x of [30, 40, 60, 80]) rawMouse("mouseMoved", at(x), 1);
+      await expect.poll(() => events, { interval: 1 }).toContain("dragstart");
+      await commands.resetPointer();
+      // Long enough for a drag that was still on its way to take hold.
+      await frames(20);
+      expect(events).not.toContain("drop");
+      await expectPresses();
+    }
+  } finally {
+    await done();
+  }
+});
+
+test("resetPointer ends a drag whose frame has gone, so presses arrive in the frame after it", async () => {
+  const { events, at, expectPresses, done } = dragPage();
+  const old = document.createElement("iframe");
+  old.style.cssText = "position:fixed;left:0;top:120px;width:300px;height:100px;border:0;";
+  old.srcdoc = '<body style="margin:0"><div draggable="true" style="height:40px">Drag</div></body>';
+  try {
+    const loaded = new Promise((resolve) => old.addEventListener("load", resolve, { once: true }));
+    document.body.append(old);
+    await loaded;
+    let dragged = false;
+    old.contentWindow!.addEventListener("dragstart", () => (dragged = true));
+    await commands.drag({ from: at(20, 140), to: at(80, 140), steps: 4, durationMs: 0, hold: true });
+    await expect.poll(() => dragged).toBe(true);
+    old.remove();
+    await commands.resetPointer();
+    await frames(2);
+    expect(events).not.toContain("drop");
+    await expectPresses();
+  } finally {
+    old.remove();
+    await done();
+  }
+});
+
+test("resetPointer sends the page no press, click or drag when nothing was left", async () => {
+  const { events, done } = dragPage();
+  try {
+    // The mouse rests on the page, where a release sent before the mouse is moved off would reach it.
+    await userEvent.hover(document.querySelector("[data-press-here]")!);
+    await expect.poll(() => events).toContain("pointermove");
+    await commands.resetPointer();
+    await frames(2);
+    expect(events.filter((type) => type !== "pointermove")).toEqual([]);
+  } finally {
+    await done();
+  }
+});
+
+// The setup's hook, which runs it for every test. These two prove something only in this order,
+// which Vitest keeps for the tests of one file unless shuffled.
+test("a test leaves a drag open", async () => {
+  const { events, at } = dragPage();
+  await commands.drag({ from: at(20), to: at(80), steps: 4, durationMs: 0, hold: true });
+  await expect.poll(() => events).toContain("dragstart");
+  document.querySelector("[data-drag-here]")!.parentElement!.remove();
+});
+
+test("the next test's presses arrive after a drag was left open", async () => {
+  const { expectPresses, done } = dragPage();
+  try {
+    await expectPresses();
+  } finally {
+    await done();
   }
 });
 

@@ -4,7 +4,6 @@ import { Fieldset as BaseFieldset } from "@base-ui/react/fieldset";
 import { useId, type JSX, type ReactNode } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
-import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { descriptionClass, fieldHint, legendClass } from "~/components/ouro/field/field-styles";
 
@@ -97,7 +96,7 @@ export function Fieldset(props: FieldsetProps): JSX.Element {
         <div data-slot="fieldset-header" className="grid gap-1">
           {legendElement}
           <p data-slot="fieldset-description" id={descriptionId} className={descriptionClass}>
-            {holdLastWords(description)}
+            {description}
           </p>
         </div>
       ) : (

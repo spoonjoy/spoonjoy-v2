@@ -3,7 +3,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { Button } from "~/components/ouro/button/button";
+import { ColorSchemeToggle } from "~/components/ouro/color-scheme-toggle/color-scheme-toggle";
+import { Menu } from "~/components/ouro/menu/menu";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
+import { Toggle } from "~/components/ouro/toggle/toggle";
 import { act } from "~/lib/ouro/testing/act";
 
 const roots: Root[] = [];
@@ -86,13 +90,148 @@ describe("PageHeader", () => {
     expect(part("media")!.querySelector("img")!.getBoundingClientRect().width).toBe(800);
   });
 
-  it("puts the actions beside the title on a wide screen and under it on a phone", async () => {
-    await page.viewport(1024, 768);
-    const { header, part } = await render(full);
-    const title = header.querySelector("h1")!.getBoundingClientRect();
-    expect(part("actions")!.getBoundingClientRect().left).toBeGreaterThanOrEqual(title.right);
+  const plainIcon = (name: string) => (
+    <Button key={name} variant="plain" tone="secondary" aria-label={name}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16" stroke="currentColor" /></svg>
+    </Button>
+  );
+  const middle = (box: DOMRect) => box.top + box.height / 2;
+  function firstLine(element: HTMLElement) {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects()[0]!;
+  }
+
+  it.each([
+    [320, "ltr"],
+    [390, "ltr"],
+    [390, "rtl"],
+    [1440, "ltr"],
+  ] as const)("puts a single icon button level with the title at %ipx in %s, under any eyebrow", async (width, dir) => {
+    await page.viewport(width, 844);
+    const { host, header, part } = await render(
+      <div dir={dir} style={{ maxWidth: 576, paddingInline: 16 }}>
+        <PageHeader eyebrow="Account" title="Settings" description="Your profile and how we reach you." actions={<ColorSchemeToggle />} />
+      </div>,
+    );
+    const title = firstLine(part("title")!);
+    const icon = host.querySelector("button svg")!.getBoundingClientRect();
+    const action = part("actions")!.getBoundingClientRect();
+    expect(Math.abs(middle(icon) - middle(title))).toBeLessThanOrEqual(4);
+    if (dir === "ltr") {
+      expect(icon.left).toBeGreaterThanOrEqual(title.right);
+      expect(action.right).toBeCloseTo(header.getBoundingClientRect().right, 0);
+    } else {
+      expect(icon.right).toBeLessThanOrEqual(title.left);
+      expect(action.left).toBeCloseTo(header.getBoundingClientRect().left, 0);
+    }
+    expect(part("description")!.getBoundingClientRect().top).toBeLessThanOrEqual(action.bottom + 8);
+  });
+
+  it("keeps a single icon button level with the first line of a title that wraps", async () => {
     await page.viewport(390, 844);
-    await expect.poll(() => part("actions")!.getBoundingClientRect().top).toBeGreaterThanOrEqual(header.querySelector("h1")!.getBoundingClientRect().bottom);
+    const { host, part } = await render(
+      <PageHeader title="Everything we cooked for the family over the long winter" actions={<ColorSchemeToggle />} />,
+    );
+    const title = part("title")!;
+    const line = firstLine(title);
+    expect(title.getBoundingClientRect().height).toBeGreaterThan(line.height * 1.8);
+    expect(Math.abs(middle(host.querySelector("button svg")!.getBoundingClientRect()) - middle(line))).toBeLessThanOrEqual(4);
+  });
+
+  it.each([
+    [390, "lg", 1],
+    [1440, "lg", 1],
+    [1440, "md", 2],
+  ] as const)("centres a single icon button on the title's first line at %ipx with size %s and level %i", async (width, size, level) => {
+    await page.viewport(width, 844);
+    const { host, part } = await render(<PageHeader title="Plan" size={size} level={level} actions={<ColorSchemeToggle />} />);
+    const icon = host.querySelector("button svg")!.getBoundingClientRect();
+    expect(Math.abs(middle(icon) - middle(firstLine(part("title")!)))).toBeLessThanOrEqual(4);
+    const [line, titleType] = [getComputedStyle(part("actions")!, "::before"), getComputedStyle(part("title")!)];
+    expect([line.fontSize, line.lineHeight]).toEqual([titleType.fontSize, titleType.lineHeight]);
+  });
+
+  it("starts every line of plain icon buttons in line with the title", async () => {
+    await page.viewport(390, 844);
+    const { part } = await render(
+      <div style={{ width: 240, marginInline: 24 }}>
+        <PageHeader title="Settings" actions={["Undo", "Redo", "Pin", "Copy", "Move", "Share"].map(plainIcon)} />
+      </div>,
+    );
+    const icons = [...part("actions")!.querySelectorAll("svg")].map((icon) => icon.getBoundingClientRect());
+    const starts = icons.filter((icon, index) => index === 0 || icon.top > icons[index - 1]!.bottom);
+    expect(starts).toHaveLength(2);
+    for (const icon of starts) expect(Math.abs(icon.left - part("title")!.getBoundingClientRect().left)).toBeLessThanOrEqual(1);
+  });
+
+  it.each([
+    ["leads them", ["Undo", "Redo", "Pin", "Copy"]],
+    ["is the only one", []],
+  ])("keeps its actions where they are while a menu that %s is open", async (_place, others) => {
+    await page.viewport(390, 844);
+    const { part } = await render(
+      <div style={{ width: 300, marginInline: 24 }}>
+        <PageHeader
+          title="Settings"
+          description="Your profile and how we reach you."
+          actions={[<Menu key="more" trigger={plainIcon("More")} items={[{ label: "Archive" }]} />, ...others.map(plainIcon)]}
+        />
+      </div>,
+    );
+    const lefts = () => [...part("actions")!.querySelectorAll("button")].map((button) => button.getBoundingClientRect().left);
+    const closed = lefts();
+    await page.getByRole("button", { name: "More" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Archive" })).toBeVisible();
+    await expect.poll(lefts).toEqual(closed);
+  });
+
+  it.each([
+    ["ltr", 390, "icon buttons", ["Undo", "Redo", "Pin", "Copy", "Move"].map(plainIcon), "svg"],
+    ["rtl", 390, "icon buttons", ["Undo", "Redo", "Pin", "Copy", "Move"].map(plainIcon), "svg"],
+    ["ltr", 1440, "icon buttons", ["Undo", "Redo", "Pin", "Copy", "Move"].map(plainIcon), "svg"],
+    ["ltr", 390, "a scheme toggle", [<ColorSchemeToggle key="scheme" />, ...["Undo", "Redo", "Pin", "Copy"].map(plainIcon)], "svg"],
+    ["ltr", 1440, "a scheme toggle", [<ColorSchemeToggle key="scheme" />, ...["Undo", "Redo", "Pin", "Copy"].map(plainIcon)], "svg"],
+    ["ltr", 390, "a plain label", [<Button key="a" variant="plain">Duplicate</Button>, <Button key="b">Publish now</Button>], "[data-ouro-label]"],
+    ["ltr", 390, "a filled button", [<Button key="a">Duplicate</Button>, <Button key="b">Publish now</Button>], "button"],
+  ] as const)("starts a wrapped action row in line with the text in %s at %ipx, led by %s", async (dir, width, _led, actions, mark) => {
+    await page.viewport(width, 844);
+    const { header, part } = await render(
+      <div dir={dir} style={{ width: 300, marginInline: 24 }}>
+        <PageHeader title="Settings" description="Your profile and how we reach you." actions={actions} />
+      </div>,
+    );
+    const title = part("title")!.getBoundingClientRect();
+    const row = part("actions")!;
+    const first = row.querySelector(mark)!.getBoundingClientRect();
+    expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(part("description")!.getBoundingClientRect().bottom);
+    expect(Math.abs(dir === "ltr" ? first.left - title.left : first.right - title.right)).toBeLessThanOrEqual(1);
+    expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
+  });
+
+  it("keeps the usual space between a plain button and a filled one", async () => {
+    await page.viewport(390, 844);
+    const { part } = await render(<PageHeader title="Settings" actions={[<Button key="a" variant="plain">Copy</Button>, <Button key="b">Save</Button>]} />);
+    const [plain, filled] = [...part("actions")!.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+    expect(filled!.left - plain!.right).toBeCloseTo(parseFloat(getComputedStyle(part("actions")!).columnGap), 0);
+  });
+
+  it("keeps the usual space between a plain toggle and the plain button after it", async () => {
+    await page.viewport(390, 844);
+    const { part } = await render(<PageHeader title="Settings" actions={[<Toggle key="a" label="Pin" />, <Button key="b" variant="plain">Copy</Button>]} />);
+    const [toggle, plain] = [...part("actions")!.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+    expect(plain!.left - toggle!.right).toBeCloseTo(parseFloat(getComputedStyle(part("actions")!).columnGap), 0);
+  });
+
+  it("gives several text buttons their own row on a phone rather than squeeze the title", async () => {
+    await page.viewport(390, 844);
+    const { header, part } = await render(
+      <div style={{ paddingInline: 16 }}>
+        <PageHeader title="Plan" description="What you pay and when." actions={<><Button>Share</Button><Button>Copy</Button><Button>Edit</Button></>} />
+      </div>,
+    );
+    expect(part("actions")!.getBoundingClientRect().top).toBeGreaterThanOrEqual(part("description")!.getBoundingClientRect().bottom);
+    expect(part("heading")!.getBoundingClientRect().width).toBeCloseTo(header.getBoundingClientRect().width, 0);
   });
 
   it("moves actions below the heading before a title word splits in a narrow pane on a wide screen", async () => {
