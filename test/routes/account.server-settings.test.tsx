@@ -543,6 +543,11 @@ describe("/account/server", () => {
       expect(status.querySelector("time")).toHaveAttribute("dateTime", "2026-12-27T08:00:00.000Z");
     });
 
+    it("says it keeps the last scheduled backup when it keeps one", async () => {
+      renderBackups({ schedule: "0 */6 * * *", keep: 1, backups: [] });
+      expect(await screen.findByText(/keeps the last scheduled backup\./)).toBeInTheDocument();
+    });
+
     it("counts one photo as one photo", async () => {
       renderBackups(listing, () => ({ intent: "backup", success: true, made: { name: NAME, rows: 312, photos: 1 } }));
       await userEvent.click(await screen.findByRole("button", { name: "Back up now" }));
