@@ -1,15 +1,14 @@
 import { freemem, totalmem } from "node:os";
 import type { Reporter, TestCase, TestModule } from "vitest/node";
 
-type Entry = { project: string; file: string; test?: string; state?: "running" | "finished" };
+type Entry = { project: string; file: string; moduleId: string; test?: string; state?: "running" | "finished" };
 
 function isPageLoss(error: unknown): boolean {
   const seen = new Set<object>();
   while (typeof error === "object" && error !== null && !seen.has(error)) {
     seen.add(error);
-    const current = error as { code?: unknown; message?: unknown; cause?: unknown };
-    if (current.code === "VITEST_BROWSER_CONNECTION_CLOSED" ||
-        (typeof current.message === "string" && current.message.includes("Browser connection was closed while running tests"))) return true;
+    const current = error as { message?: unknown; cause?: unknown };
+    if (typeof current.message === "string" && current.message.includes("Browser connection was closed while running tests")) return true;
     error = current.cause;
   }
   return false;
@@ -41,7 +40,7 @@ export default class OuroBrowserReporter implements Reporter {
   }
 
   onTestModuleStart(testModule: TestModule) {
-    const entry = { project: testModule.project.name, file: testModule.relativeModuleId };
+    const entry = { project: testModule.project.name, file: testModule.relativeModuleId, moduleId: testModule.moduleId };
     this.active.set(this.key(testModule), entry);
     this.files.set(this.key(testModule), entry);
     this.last.set(entry.project, entry);
@@ -55,6 +54,7 @@ export default class OuroBrowserReporter implements Reporter {
     const entry = {
       project: testCase.module.project.name,
       file: testCase.module.relativeModuleId,
+      moduleId: testCase.module.moduleId,
       test: testCase.fullName,
       state,
     };
@@ -81,7 +81,7 @@ export default class OuroBrowserReporter implements Reporter {
       if (!isPageLoss(error)) continue;
       const message = (error as { message?: unknown }).message;
       const file = typeof message === "string" ? /^Failed to run the test (.+)\.$/.exec(message)?.[1] : undefined;
-      if (file) for (const [key, entry] of this.files) if (file.endsWith(`/${entry.file}`)) entries.set(key, entry);
+      if (file) for (const [key, entry] of this.files) if (file === entry.moduleId) entries.set(key, entry);
     }
     const details = [...entries.values()].map(({ project, file, test, state }) =>
       `${project}: ${file}${test ? ` > ${test} (last reported ${state})` : " (no test reported)"}`,

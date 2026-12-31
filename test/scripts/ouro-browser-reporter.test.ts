@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import OuroBrowserReporter from "../../scripts/ouro-browser-reporter";
 
 function module(project: string, file: string) {
-  return { project: { name: project }, relativeModuleId: file } as never;
+  return { project: { name: project }, relativeModuleId: file, moduleId: `/work/${file}` } as never;
 }
 
 function testCase(project: string, file: string, name: string) {
@@ -38,7 +38,7 @@ describe("Ouro browser disconnect reporter", () => {
 
     reporter.onTestRunStart();
     reporter.onTestModuleStart(module("ouro-touch", "input.touch.test.tsx"));
-    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED", message: "page crashed" }] as never);
+    reporter.onTestRunEnd([], [{ message: "[vitest] Browser connection was closed while running tests." }] as never);
     expect(write.mock.calls[0][0]).toContain("ouro-touch: input.touch.test.tsx (no test reported)");
     write.mockRestore();
   });
@@ -51,7 +51,7 @@ describe("Ouro browser disconnect reporter", () => {
     reporter.onTestCaseReady(testCase("ouro-chromium", "two.test.tsx", "two"));
     reporter.onTestCaseResult(testCase("ouro-webkit", "done.test.tsx", "done"));
     reporter.onTestModuleEnd(module("ouro-webkit", "done.test.tsx"));
-    reporter.onTestRunEnd([], [{ message: "ordinary failure" }, { code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+    reporter.onTestRunEnd([], [{ message: "ordinary failure" }, { message: "[vitest] Browser connection was closed while running tests." }] as never);
 
     expect(write.mock.calls[0][0]).toContain("one.test.tsx > one (last reported running)");
     expect(write.mock.calls[0][0]).toContain("two.test.tsx > two (last reported running)");
@@ -69,7 +69,7 @@ describe("Ouro browser disconnect reporter", () => {
     expect(write).not.toHaveBeenCalled();
 
     reporter.onTestRunStart();
-    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+    reporter.onTestRunEnd([], [{ message: "[vitest] Browser connection was closed while running tests." }] as never);
     expect(write.mock.calls[0][0]).toContain("no file or test");
     write.mockRestore();
   });
@@ -80,6 +80,8 @@ describe("Ouro browser disconnect reporter", () => {
     reporter.onTestRunStart();
     reporter.onTestCaseReady(testCase("ouro-chromium", "app/badge.test.tsx", "badge"));
     reporter.onTestModuleEnd(module("ouro-chromium", "app/badge.test.tsx"));
+    reporter.onTestCaseReady(testCase("ouro-chromium", "badge.test.tsx", "other badge"));
+    reporter.onTestModuleEnd(module("ouro-chromium", "badge.test.tsx"));
     reporter.onTestCaseReady(testCase("ouro-chromium", "app/button.test.tsx", "button"));
     reporter.onTestRunEnd([], [{
       message: "Failed to run the test /work/app/badge.test.tsx.",
@@ -88,6 +90,7 @@ describe("Ouro browser disconnect reporter", () => {
 
     expect(write.mock.calls[0][0]).toContain("app/badge.test.tsx > badge");
     expect(write.mock.calls[0][0]).toContain("app/button.test.tsx > button");
+    expect(write.mock.calls[0][0]).not.toContain("other badge");
     write.mockRestore();
   });
 
@@ -99,7 +102,7 @@ describe("Ouro browser disconnect reporter", () => {
     const reporter = new OuroBrowserReporter(free);
     reporter.onTestRunStart();
     vi.advanceTimersByTime(2000);
-    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+    reporter.onTestRunEnd([], [{ message: "[vitest] Browser connection was closed while running tests." }] as never);
     expect(write.mock.calls[0][0]).toContain("Lowest sampled host free memory: 2.0");
     expect(write.mock.calls[0][0]).toContain("2026-01-01T00:00:01.000Z");
     write.mockRestore();
