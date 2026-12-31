@@ -7,7 +7,8 @@
 // than Navbar's margin, since the same text renders a few pixels wider on one system than another
 // (the links fit here with 11px to spare, and folded on CI's Linux).
 import "~/styles/fonts.css";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
@@ -19,10 +20,30 @@ afterEach(cleanup);
 /** Room the links keep spare: Navbar's own margin for showing folded links again, and the difference between systems. */
 const SPARE = 32;
 
+// The signed-in count starts empty and arrives after the bar has drawn (useCookingNow), so a test can change it on the
+// same bar.
+const cookingNow = { count: 0, listeners: new Set<() => void>() };
+
+function setCookingNow(count: number) {
+  cookingNow.count = count;
+  for (const listener of cookingNow.listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  cookingNow.listeners.add(listener);
+  return () => cookingNow.listeners.delete(listener);
+}
+
+function Bar() {
+  const count = useSyncExternalStore(subscribe, () => cookingNow.count);
+  return <ColorSchemeProvider storageKey="spoonjoy-theme"><AppNavbar userId="user-1" cookingNowCount={count} /></ColorSchemeProvider>;
+}
+
 async function renderBarAt(path: string, cookingNowCount = 0) {
   await page.viewport(1280, 720);
+  cookingNow.count = cookingNowCount;
   const router = createMemoryRouter(
-    [{ path: "*", element: <ColorSchemeProvider storageKey="spoonjoy-theme"><AppNavbar userId="user-1" cookingNowCount={cookingNowCount} /></ColorSchemeProvider> }],
+    [{ path: "*", element: <Bar /> }],
     { initialEntries: [path] },
   );
   const { container } = render(<RouterProvider router={router} />);
@@ -41,8 +62,8 @@ function linksAndRoom(container: HTMLElement) {
 
 describe("the signed-in desktop bar at 1280px", () => {
   // With a recipe in progress the bar also carries "Cooking · N", and a cook is the one who wants Plan and Shopping List
-  // one click away.
-  it.each([0, 1, 3])("shows every link on each of their pages, with room to spare, with %i in Cooking now", async (cooking) => {
+  // one click away. A cook's list holds up to 50 recipes (cooking-now.server.ts), so the pill can carry two digits.
+  it.each([0, 1, 50])("shows every link on each of their pages, with room to spare, with %i in Cooking now", async (cooking) => {
     const hrefs = [...(await renderBarAt("/", cooking)).querySelectorAll("[data-ouro-navbar-links] a")].map((link) => link.getAttribute("href")!);
     cleanup();
     expect(hrefs).toHaveLength(9);
@@ -54,5 +75,15 @@ describe("the signed-in desktop bar at 1280px", () => {
       await expect.element(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Kitchen", exact: true })).toBeVisible();
       cleanup();
     }
+  });
+
+  it.each(["/", "/plan", "/shopping-list", "/account/settings"])("keeps Plan in the bar at %s when Cooking now fills in after the bar has drawn", async (path) => {
+    await renderBarAt(path);
+    const plan = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Plan", exact: true });
+    await expect.element(plan).toBeVisible();
+
+    await act(async () => setCookingNow(50));
+    await expect.element(page.getByTestId("cooking-now-pill")).toBeVisible();
+    await expect.element(plan).toBeVisible();
   });
 });
