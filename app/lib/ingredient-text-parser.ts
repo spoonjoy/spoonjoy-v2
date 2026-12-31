@@ -33,6 +33,80 @@ export function withoutCountingWhole(text: string): string {
   return NAMED_WHOLE.test(text) ? text : text.replace(/^whole(?:[\s,]+|$)/i, '')
 }
 
+const TYPED_WORD = /\p{N}+(?:[./]\p{N}+)*|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu
+const COUNT_WORD = /^(?:\p{N}.*|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|half)$/u
+
+function typedWords(text: string) {
+  return [...text.matchAll(TYPED_WORD)].map((match) => ({
+    word: match[0].toLowerCase().replace(/’/g, "'"),
+    start: match.index,
+    end: match.index + match[0].length,
+  }))
+}
+
+function singularForms(word: string): string[] {
+  return ([[/ies$/, 'y'], [/ves$/, 'f'], [/es$/, ''], [/s$/, '']] as const)
+    .filter(([ending]) => ending.test(word))
+    .map(([ending, singular]) => word.replace(ending, singular))
+}
+
+/** The same word, or one is the other's plural. A corrected misspelling is a different word. */
+function sameWord(a: string, b: string): boolean {
+  return a === b || singularForms(a).includes(b) || singularForms(b).includes(a)
+}
+
+function inTypedWords(ingredient: ParsedIngredient, line: string): ParsedIngredient {
+  const read = typedWords(ingredient.ingredientName).map(({ word }) => word)
+  const saysWhole = read[0] === 'whole'
+  const food = saysWhole ? read.slice(1) : read
+  if (food.length === 0) return ingredient
+
+  const typed = typedWords(line)
+  const first = typed.findIndex((_, at) => food.every((word, offset) => {
+    const candidate = typed[at + offset]
+    return candidate !== undefined && sameWord(candidate.word, word)
+  }))
+  if (first < 0) return ingredient
+
+  let start = typed[first]!.start
+  let unit = ingredient.unit
+  const before = typed[first - 1]
+  if (before?.word === 'whole') {
+    const counted = first > 1 && COUNT_WORD.test(typed[first - 2]!.word)
+    const fromWhole = line.slice(before.start)
+    if (!counted) {
+      start = before.start
+    } else if (withoutCountingWhole(fromWhole) === fromWhole) {
+      start = before.start
+      // "5 whole cloves" are counted: keep another unit only if the cook wrote it beside the food.
+      const unitTyped = typed.some(({ word }, at) =>
+        (at < first || at >= first + food.length) && sameWord(word, unit.toLowerCase()))
+      if (!unitTyped) unit = WHOLE_UNIT
+    }
+  } else if (saysWhole) {
+    // "milk, whole" read as "whole milk": the cook's words are in another order.
+    return ingredient
+  }
+
+  const end = typed[first + food.length - 1]!.end
+  const name = line.slice(start, end)
+  const closes = name.lastIndexOf('(') > name.lastIndexOf(')') && line[end] === ')'
+  return { ...ingredient, unit, ingredientName: closes ? `${name})` : name }
+}
+
+/**
+ * An AI model's reading of `text`, with each food named in the words the cook typed. The model
+ * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
+ * "apples" the next, which would list one line as two foods. A name that isn't in its line as
+ * typed, or text that doesn't divide into as many lines as there are ingredients, stays as read.
+ */
+export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
+  const lines = [/[\r\n]+/, /[\r\n,]+/]
+    .map((separator) => text.split(separator).filter((line) => line.trim()))
+    .find((pieces) => pieces.length === ingredients.length)
+  return lines ? ingredients.map((ingredient, at) => inTypedWords(ingredient, lines[at]!)) : ingredients
+}
+
 const UNICODE_FRACTIONS: Record<string, number> = {
   '½': 0.5,
   '⅓': 1 / 3,
