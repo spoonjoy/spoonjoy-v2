@@ -6,7 +6,7 @@ import { clearCookProgressCache } from "~/lib/cook-session-sync";
 import { toast } from "~/lib/ouro/toast";
 
 /** Each Log out button outside the Log out page itself, in its form. */
-export function LogOutButton(props: Pick<ButtonProps, "variant" | "tone" | "children">) {
+export function LogOutButton(props: Pick<ButtonProps, "variant" | "tone" | "children" | "aria-label">) {
   const fetcher = useFetcher<{ error?: string } | null>();
   const refusal = fetcher.data?.error;
   useEffect(() => {
