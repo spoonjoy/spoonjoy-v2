@@ -19,6 +19,28 @@
 }
 
 @font-face {
+  font-family: "Geist Fallback";
+  font-style: normal;
+  font-weight: 100 500;
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 102.9%;
+  ascent-override: 97.7%;
+  descent-override: 28.7%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Geist Fallback";
+  font-style: normal;
+  font-weight: 600 900;
+  src: local("Arial Bold"), local("Liberation Sans Bold"), local("Roboto Bold");
+  size-adjust: 100%;
+  ascent-override: 100.5%;
+  descent-override: 29.5%;
+  line-gap-override: 0%;
+}
+
+@font-face {
   font-family: "Geist Mono";
   font-style: normal;
   font-display: swap;
@@ -37,7 +59,7 @@
 }
 
 :root {
-  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 

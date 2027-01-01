@@ -100,6 +100,17 @@ describe("App Attest on the app's sign-ins", () => {
     expect(said()).toEqual(["missing", "unsupported", "unavailable", "failed", "late"]);
   });
 
+  it("counts where the app got to and what stopped it, and never a script's own words", async () => {
+    for (const proof of ["failed attest_invalid_key", "late attest", "failed anything at all", "failed", "nonsense late attest"]) {
+      expect((await signIn(proof)).status).toBe(201);
+    }
+    const counted = vi.mocked(captureEvent).mock.calls.map(([, { event, properties }]) => ({ event, ...properties as Record<string, unknown> }))
+      .filter(({ event }) => event === SIGN_IN_SUCCEEDED_EVENT) as Record<string, unknown>[];
+    expect(counted.map(({ app_proof, app_proof_reason }) => [app_proof, app_proof_reason])).toEqual([
+      ["failed", "attest_invalid_key"], ["late", "attest"], ["failed", "other"], ["failed", undefined], ["wrong", undefined],
+    ]);
+  });
+
   it("lets in a proof for another body, another path or another app, and nonsense, and counts each as wrong", async () => {
     const device = await knownDevice();
     const stranger = await knownDevice("TEAMID1234.com.example.other");
@@ -250,7 +261,8 @@ describe("App Attest on the app's sign-ins", () => {
         const response = await tokenAction({
           request: request.clone(), params: {}, context: { cloudflare: { env, ctx: { waitUntil: vi.fn() } } },
         } as never);
-        return [response.status, (vi.mocked(captureEvent).mock.calls.at(-1)![1].properties as Record<string, unknown>).app_proof];
+        const { app_proof, app_proof_reason } = vi.mocked(captureEvent).mock.calls.at(-1)![1].properties as Record<string, unknown>;
+        return [response.status, app_proof, ...(app_proof_reason ? [app_proof_reason] : [])];
       };
       // The second try is refused, because a code works once.
       return [await send(), await send()];
@@ -259,7 +271,8 @@ describe("App Attest on the app's sign-ins", () => {
 
     const once = await challenge();
     expect(await exchange(SPOONJOY_APPLE_OAUTH_REDIRECT_URI, (body) => device.sign("/oauth/token", body, once))).toEqual([[200, "ok"], [400, "replayed"]]);
-    expect(await exchange("https://client.example/callback", async () => "late")).toEqual([[200, undefined], [400, undefined]]);
+    expect(await exchange("https://client.example/callback", async () => "late attest")).toEqual([[200, undefined], [400, undefined]]);
+    expect((await exchange(SPOONJOY_APPLE_OAUTH_REDIRECT_URI, async () => "late attest"))[0]).toEqual([200, "late", "attest"]);
     const mistyped = { ...ENV, APPLE_TEAM_ID: "your-apple-team-id" };
     expect(await exchange(SPOONJOY_APPLE_OAUTH_REDIRECT_URI, (body) => device.sign("/oauth/token", body, "any"), mistyped)).toEqual([[200, "off"], [400, "off"]]);
   });
