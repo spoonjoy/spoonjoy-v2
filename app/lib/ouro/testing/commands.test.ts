@@ -205,7 +205,15 @@ async function frames(count: number) {
   for (let frame = 0; frame < count; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
-/** Sends mouse input Playwright does not know of (Chromium only). Chromium may not answer a move once a drag has started, so nothing waits for it. */
+/**
+ * Opens the DevTools session `rawMouse` uses. When several messages arrive at once before it exists, Vitest 4 can open one for
+ * each, and a drag whose press and moves come from different sessions can crash Chromium 158, which ends the whole run.
+ */
+async function openSession() {
+  await cdp().send("Browser.getVersion");
+}
+
+/** Sends mouse input Playwright does not know of (Chromium only), after `openSession`. Chromium may not answer a move once a drag has started, so nothing waits for it. */
 function rawMouse(type: "mouseMoved" | "mousePressed", [x, y]: [number, number], buttons: number) {
   cdp().send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }).catch(() => {});
 }
@@ -214,6 +222,7 @@ test("resetPointer ends a native drag Playwright does not know of, so the next p
   context.skip(server.browser !== "chromium", "CDP is Chromium only");
   const { events, at, expectPresses, done } = dragPage();
   try {
+    await openSession();
     // The page hears dragstart before the browser's drag takes hold, and a press in between still arrives. So each try starts again.
     await expect
       .poll(async () => {
@@ -297,8 +306,7 @@ test("resetPointer ends a drag that a move still running opens", async (context)
   };
   window.addEventListener("mousemove", stall, true);
   try {
-    // Opens the session, so the moves below are sent at once.
-    await cdp().send("Browser.getVersion");
+    await openSession();
     for (let round = 0; round < 3; round++) {
       await commands.pointerPress({ selector: "[data-drag-here]", action: "down" });
       events.length = 0;
@@ -319,6 +327,7 @@ test("resetPointer ends a drag the page has only just heard start, before it tak
   context.skip(server.browser !== "chromium", "CDP is Chromium only");
   const { events, at, expectPresses, done } = dragPage();
   try {
+    await openSession();
     for (let round = 0; round < 8; round++) {
       events.length = 0;
       rawMouse("mouseMoved", at(20), 0);

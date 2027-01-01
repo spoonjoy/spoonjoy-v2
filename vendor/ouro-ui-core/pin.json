@@ -1,7 +1,7 @@
 {
-  "tag": "v1.18.35",
-  "release": "https://github.com/ourostack/ouro-ui-core/releases/tag/v1.18.35",
-  "asset": "ouro-ui-core-v1.18.35-dist.zip",
+  "tag": "v1.18.36",
+  "release": "https://github.com/ourostack/ouro-ui-core/releases/tag/v1.18.36",
+  "asset": "ouro-ui-core-v1.18.36-dist.zip",
   "path": "web/themes/cookbook.css",
   "sha256": "cde3893087711f9c4f007bff77ad0bb203430add15433f0f7f086e13e8e33dbe"
 }
