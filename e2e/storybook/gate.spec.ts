@@ -7,6 +7,7 @@ import { AXE_EXCLUDE } from "../journeys/support/axe";
 import { auditShownScheme, describeAuditFailures } from "../journeys/support/accessibility";
 import { measureTextContrast } from "../journeys/support/rendered-contrast";
 import { verifyHiddenFocus } from "../journeys/support/undecided-checks";
+import { clickInSheet } from "../journeys/support/sheet";
 import { auditEachPopupOpen, describePopup } from "./popups";
 
 async function show(page: Page, body: string) {
@@ -345,5 +346,65 @@ test.describe("focus inside a hidden region", () => {
     const [outcome] = await verifyHiddenFocus(page, [{ kind: "hidden-focus", selector: "#r", related: ["#b"] }]);
     expect(outcome.passed).toBe(false);
     expect(outcome.detail).toMatch(/lands inside the hidden region on button#b/);
+  });
+});
+
+test.describe("a click in a sheet", () => {
+  // A bottom sheet as Ouro's opens: mounted open at its starting place, just showing at the bottom edge, then sliding up.
+  // `hold` is how long it stays at its starting place, as it can on a freshly loaded phone page (spoonjoy-v2#1893), and
+  // `stop` pauses its slide where it starts.
+  async function showSheet(page: Page, { hold, stop = false, cover = false }: { hold: number; stop?: boolean; cover?: boolean }) {
+    await show(
+      page,
+      `<style>
+        #sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 240px; background: #fff; transition: transform 300ms ease-out; }
+        #sheet[data-starting-style] { transform: translateY(calc(100% - 24px)); }
+      </style>` +
+        `<main><h1>Gate</h1><button type="button" id="open">Plan a meal for Friday</button></main>` +
+        `<div id="sheet" role="dialog" aria-label="Add to Friday, Mar 5" hidden><button type="button" role="radio" aria-checked="false" id="note" style="position:absolute;top:4px;left:16px;height:40px">Note</button></div>` +
+        (cover ? `<div id="toast" style="position:fixed;left:0;right:0;bottom:190px;height:60px;background:#000"></div>` : "") +
+        `<script>
+          const sheet = document.querySelector("#sheet");
+          window.clicks = [];
+          document.querySelector("#note").addEventListener("click", () => {
+            window.clicks.push({ startingStyle: sheet.hasAttribute("data-starting-style"), sliding: sheet.getAnimations().length > 0, top: Math.round(sheet.getBoundingClientRect().top) });
+          });
+          document.querySelector("#open").addEventListener("click", () => {
+            sheet.setAttribute("data-open", "");
+            sheet.setAttribute("data-starting-style", "");
+            sheet.hidden = false;
+            sheet.getBoundingClientRect();
+            setTimeout(() => {
+              sheet.removeAttribute("data-starting-style");
+              if (${stop}) sheet.getAnimations().forEach((slide) => slide.pause());
+            }, ${hold});
+          });
+        </script>`,
+    );
+    await page.getByRole("button", { name: "Plan a meal for Friday" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add to Friday, Mar 5" });
+    return { sheet, note: sheet.getByRole("radio", { name: "Note" }) };
+  }
+
+  const clicks = (page: Page) => page.evaluate(() => (window as unknown as { clicks: unknown[] }).clicks);
+
+  test("clicks once, after the sheet has left its starting place and come to rest", async ({ page }) => {
+    const { sheet, note } = await showSheet(page, { hold: 2000 });
+    await clickInSheet(sheet, note);
+    const rest = await page.evaluate(() => innerHeight - 240);
+    expect(await clicks(page)).toEqual([{ startingStyle: false, sliding: false, top: rest }]);
+  });
+
+  test("fails without clicking when the slide stopped with the control at the bottom edge", async ({ page }) => {
+    const { sheet, note } = await showSheet(page, { hold: 0, stop: true });
+    await expect(sheet).not.toHaveAttribute("data-starting-style");
+    await expect(clickInSheet(sheet, note)).rejects.toThrow(/is cut off by the viewport/);
+    expect(await clicks(page)).toEqual([]);
+  });
+
+  test("fails without clicking when something else covers the control", async ({ page }) => {
+    const { sheet, note } = await showSheet(page, { hold: 0, cover: true });
+    await expect(clickInSheet(sheet, note)).rejects.toThrow(/a press at its centre would hit div#toast/);
+    expect(await clicks(page)).toEqual([]);
   });
 });
