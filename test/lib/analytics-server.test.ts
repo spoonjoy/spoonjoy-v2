@@ -143,6 +143,7 @@ describe("buildCaptureExceptionPayload", () => {
         `    at load (assets/sheet-lazy-${hash}.js:8368:10)`,
         `    at assets/sheet-lazy-${hash}.js:3488:91`,
         "    at Array.map (<anonymous>)",
+        `    at async assets/sheet-lazy-${hash}.js:1:2`,
       ].join("\n");
       return buildCaptureExceptionPayload({ error, distinctId: "server" }).properties.$exception_list;
     };
@@ -154,6 +155,7 @@ describe("buildCaptureExceptionPayload", () => {
       stacktrace: {
         type: "raw",
         frames: [
+          { ...frame, function: "<anonymous>", filename: "assets/sheet-lazy.js", lineno: 1, colno: 2, in_app: true },
           { ...frame, function: "Array.map", filename: "<anonymous>", in_app: false },
           { ...frame, function: "<anonymous>", filename: "assets/sheet-lazy.js", lineno: 3488, colno: 91, in_app: true },
           { ...frame, function: "load", filename: "assets/sheet-lazy.js", lineno: 8368, colno: 10, in_app: true },
@@ -161,6 +163,27 @@ describe("buildCaptureExceptionPayload", () => {
       },
     }]);
     expect(listFor("6T0b-h2S")).toEqual(listFor("DjdI8NcX"));
+  });
+
+  it("never takes a failure's message for its stack, or stalls on it", () => {
+    const framesFor = (message: string, rewritten = message) => {
+      const error = new Error(message);
+      error.stack = `Error: ${message}\n    at load (assets/a.js:1:2)`;
+      error.message = rewritten;
+      const [item] = buildCaptureExceptionPayload({ error, distinctId: "server" }).properties.$exception_list as [
+        { stacktrace: { frames: { function: string; lineno?: number }[] } },
+      ];
+      return item.stacktrace.frames.map((frame) => [frame.function, frame.lineno]);
+    };
+    const looksLikeAFrame = "boom\n    at total (evil.js:99999999999:1)";
+    const slowToMatch = `x\n    at ${" (".repeat(30_000)}\rz`;
+
+    expect(framesFor(looksLikeAFrame)).toEqual([["load", 1]]);
+    // A message rewritten after the throw is no longer in the stack, so its old lines can't be told apart.
+    expect(framesFor(looksLikeAFrame, "other")).toEqual([["load", 1], ["total", undefined]]);
+    const startedAt = performance.now();
+    expect(framesFor(slowToMatch, "other")).toEqual([["load", 1]]);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
   });
 
   it("gives Error tracking a thrown value that has no stack", () => {
