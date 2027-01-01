@@ -95,7 +95,7 @@ import {
 import { FOOD_IMAGE_SIZE_MESSAGE, FOOD_IMAGE_TYPE_MESSAGE } from "~/lib/recipe-image";
 import { sanitizeImagePromptAddition } from "~/lib/image-gen.server";
 import { productActivationPendingWebResponse } from "~/lib/saved-recipe-cutover.server";
-import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
+import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
 import { readableRecipeWhere } from "~/domains/kitchen";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 
@@ -119,6 +119,13 @@ function spoonErrorToResponse(error: unknown): never {
     throw new Response(error.message, { status: 404 });
   }
   throw error;
+}
+
+function refusedSpoonAnswer(error: unknown) {
+  if (error instanceof SpoonValidationError) {
+    return data({ intent: "createSpoon", error: error.message }, { status: 400 });
+  }
+  return spoonErrorToResponse(error);
 }
 
 function getCloudflareCtx(context: AppLoadContext): {
@@ -503,12 +510,31 @@ async function handleCreateSpoonOnD1(
   const { bucket, env, vapidEnv, nativePushEnv, waitUntil } = getCloudflareCtx(context);
   // The D1 binding comes from the environment, so it is always present here.
   const postHogConfig = resolvePostHogServerConfig(env as NonNullable<typeof env>);
-  // The dialog sends a token made when it opened, and the spoon's id comes from it, so a resubmit
-  // of the same cook (after a 503, or a double tap) answers the spoon already logged.
-  const token = formWriteToken(formData.get("spoonToken"));
-  const id = token ? await idForWriteToken(`spoon:${recipeId}`, userId, token) : undefined;
-  const result = await createSpoonOnD1(d1, { id, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket })
-    .catch(spoonErrorToResponse);
+  // A retry uses the same token; the id also reflects its contents so changed input is reported.
+  const fingerprint = new FormData();
+  for (const [name, value] of formData) if (name !== "sendId") fingerprint.append(name, value);
+  if (fields.photoFile) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await fields.photoFile.arrayBuffer()));
+    fingerprint.set("photoContent", Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(""));
+  }
+  const logCook = async (kind: string) => {
+    const sent = await sentForm(kind, userId, fingerprint, "spoonToken");
+    const { id, sameForm } = sent;
+    const logged = await createSpoonOnD1(d1, { id, sameForm, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket });
+    return { sent, result: logged };
+  };
+  let logged: Awaited<ReturnType<typeof logCook>>;
+  try {
+    logged = await logCook(`spoon:${recipeId}`);
+    while (logged.result.replayed === "deleted") logged = await logCook(`spoon:${logged.result.spoon.id}`);
+  } catch (error) {
+    return refusedSpoonAnswer(error);
+  }
+  const { sent, result } = logged;
+  if (result.replayed === "changed") {
+    const href = `/recipes/${recipeId}?cook=${result.spoon.id}#cooks`;
+    return savedEarlierAnswer(sent, { id: result.spoon.id, name: "This cook", href }, { intent: "createSpoon" });
+  }
   // A resubmit of a cook already logged: its notifications and cover work went with the first one.
   if (result.replayed) {
     return { success: true, intent: "createSpoon", spoon: { id: result.spoon.id }, isOriginCook: false };
@@ -582,11 +608,12 @@ async function handleCreateSpoon(
   // POSTHOG_KEY is absent).
   const postHogConfig = resolvePostHogServerConfig(env ?? {});
 
-  const result = await createSpoon(
-    database,
-    { chefId: userId, recipeId, photoFile, note, nextTime, cookedAt },
-    { bucket },
-  ).catch(spoonErrorToResponse);
+  let result: Awaited<ReturnType<typeof createSpoon>>;
+  try {
+    result = await createSpoon(database, { chefId: userId, recipeId, photoFile, note, nextTime, cookedAt }, { bucket });
+  } catch (error) {
+    return refusedSpoonAnswer(error);
+  }
 
   // Notify the recipe owner when someone else cooks their recipe.
   try {
@@ -1498,26 +1525,32 @@ async function handleRecipeDetailActionOnD1(
   }
 
   if (intent === "delete") {
-    const { title } = await assertOwnedActiveRecipeOnD1(d1, { recipeId, userId });
-    const deletedAt = new Date();
-    const deletedAtValue = d1Timestamp(deletedAt);
-    // One atomic batch: the soft delete and its native sync tombstone. A try that runs again
-    // after the earlier one committed finds the recipe already deleted and fails its guard; the
-    // recipe deleted at this request's own time says the earlier try committed.
-    await writeExistingRecipeOnD1(d1, recipeId, [
-      [`UPDATE "Recipe" SET "deletedAt" = ?, "updatedAt" = ? WHERE "id" = ?`, deletedAtValue, deletedAtValue, recipeId],
-      nativeSyncTombstoneUpsertStatement({
-        accountId: userId,
-        resourceType: "recipe",
-        resourceId: recipeId,
-        title,
-        deletedAt,
-        updatedAt: deletedAt,
-      }),
-    ], {
-      scope: "recipe.delete",
-      committedWhen: [`SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "deletedAt" = ?`, recipeId, deletedAtValue],
-    });
+    try {
+      const { title } = await assertOwnedActiveRecipeOnD1(d1, { recipeId, userId });
+      const deletedAt = new Date();
+      const deletedAtValue = d1Timestamp(deletedAt);
+      // The soft delete and native sync tombstone commit together.
+      await writeExistingRecipeOnD1(d1, recipeId, [
+        [`UPDATE "Recipe" SET "deletedAt" = ?, "updatedAt" = ? WHERE "id" = ?`, deletedAtValue, deletedAtValue, recipeId],
+        nativeSyncTombstoneUpsertStatement({
+          accountId: userId,
+          resourceType: "recipe",
+          resourceId: recipeId,
+          title,
+          deletedAt,
+          updatedAt: deletedAt,
+        }),
+      ], {
+        scope: "recipe.delete",
+        committedWhen: [`SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "deletedAt" = ?`, recipeId, deletedAtValue],
+      });
+    } catch (error) {
+      if (!(error instanceof Response) || error.status !== 404) throw error;
+      const [rows] = await d1ReadBatch(d1, [[
+        `SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "chefId" = ? AND "deletedAt" IS NOT NULL`, recipeId, userId,
+      ]]);
+      if (!rows.length) throw error;
+    }
     return { kind: "redirect", response: redirect("/recipes") };
   }
 
@@ -1533,8 +1566,16 @@ async function handleRecipeDetailActionOnD1(
         return { kind: "response", response: data({ error: OBJECTIONABLE_CONTENT_MESSAGE, intent: "createCookbookAndSave" }, { status: 400 }) };
       }
       try {
-        const newCookbook = await createCookbookWithRecipeOnD1(d1, { userId, recipeId, title });
-        await notifyCookbookSave(context, notificationDbOnD1(d1), userId, recipeId);
+        const submission = new FormData();
+        submission.set("title", title);
+        submission.set("cookbookToken", String(formData.get("cookbookToken") ?? ""));
+        const sent = await sentForm(`cookbook-with-recipe:${recipeId}`, userId, submission, "cookbookToken");
+        const { savedEarlier, ...newCookbook } = await createCookbookWithRecipeOnD1(d1, { userId, recipeId, title, id: sent.id, sameForm: sent.sameForm });
+        if (savedEarlier && newCookbook.id !== sent.id) {
+          const earlier = { id: newCookbook.id, name: `“${newCookbook.title}”`, href: `/cookbooks/${newCookbook.id}` };
+          return { kind: "response", response: savedEarlierAnswer(sent, earlier, { intent: "createCookbookAndSave", newCookbook }) };
+        }
+        if (!savedEarlier) await notifyCookbookSave(context, notificationDbOnD1(d1), userId, recipeId);
         return { kind: "newCookbook", newCookbook };
       } catch (error) {
         if (isCookbookTitleUniqueConflict(error)) {
@@ -1732,6 +1773,7 @@ async function handleRecipeDetailIntent(
     },
   });
 
+  if (intent === "delete" && recipe?.deletedAt && recipe.chefId === userId) return redirect("/recipes");
   if (!recipe || recipe.deletedAt) {
     throw new Response("Recipe not found", { status: 404 });
   }

@@ -6,7 +6,7 @@
 // Each runs again after a transient D1 error (retryD1Write): saving and taking out leave the same
 // rows however often they run, and a new cookbook or a deleted cook checks whether the earlier try
 // committed before running again.
-import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
+import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure, noRowInRange, type IdRange } from "~/lib/d1-write.server";
 import { d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { SpoonAuthError, SpoonNotFoundError } from "~/lib/recipe-spoon.server";
@@ -92,16 +92,15 @@ export async function removeRecipeFromCookbookOnD1(
 /**
  * Makes a cookbook with this recipe in it. A title the chef already uses fails the batch with
  * D1's unique-constraint error, which the caller answers as the Save dialog's error; nothing is
- * written then, or when the recipe is gone.
+ * written then, or when the recipe is gone. A repeated form returns its existing cookbook.
  */
 export async function createCookbookWithRecipeOnD1(
   d1: D1ReadDatabase,
-  input: { userId: string; recipeId: string; title: string },
-): Promise<{ id: string; title: string }> {
+  input: { userId: string; recipeId: string; title: string; id?: string; sameForm?: IdRange | null },
+): Promise<{ id: string; title: string; savedEarlier?: true }> {
   const now = d1Timestamp(new Date());
-  const cookbookId = crypto.randomUUID();
+  const { userId, recipeId, title, id: cookbookId = crypto.randomUUID(), sameForm } = input;
   const membershipId = crypto.randomUUID();
-  const { userId, recipeId, title } = input;
   // The cookbook's id is fixed before the first try, so a try that runs again after an ambiguous
   // failure finds the cookbook the earlier one made (the batch is atomic, so the recipe is in it).
   const made = await retryD1Write(
@@ -114,7 +113,8 @@ export async function createCookbookWithRecipeOnD1(
     },
     async () => {
       const active = activeRecipeFor(userId);
-      const [recipe] = await d1WriteBatch(d1, [
+      const [, recipe] = await d1WriteBatch(d1, [
+        d1Guard(...noRowInRange("Cookbook", sameForm)),
         [`SELECT "id" FROM "Recipe" WHERE ${active.sql}`, recipeId, ...active.params],
         [
           `INSERT INTO "Cookbook" ("id", "title", "authorId", "createdAt", "updatedAt")
@@ -129,7 +129,17 @@ export async function createCookbookWithRecipeOnD1(
       ]);
       return recipe.rows.length > 0;
     },
-  );
+  ).catch((error: unknown) => {
+    if (sameForm && isD1GuardFailure(error)) return "earlier" as const;
+    throw error;
+  });
+  if (made === "earlier") {
+    const [[earlier]] = await d1ReadBatch(d1, [[
+      `SELECT "id", "title" FROM "Cookbook" WHERE "id" >= ? AND "id" < ? AND "authorId" = ?`, sameForm!.gte, sameForm!.lt, userId,
+    ]]);
+    if (!earlier) return createCookbookWithRecipeOnD1(d1, input);
+    return { id: String(earlier.id), title: String(earlier.title), savedEarlier: true };
+  }
   if (!made) throw recipeNotFound();
   return { id: cookbookId, title };
 }

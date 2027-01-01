@@ -59,7 +59,7 @@
   },
   "app/components/recipe/SpoonDialog.tsx": {
     "eslint(no-unused-vars)": 1,
-    "react(set-state-in-effect)": 4
+    "react(set-state-in-effect)": 3
   },
   "app/components/xray/xray-provider.tsx": {
     "react(only-export-components)": 1
@@ -674,7 +674,7 @@
   },
   "test/routes/recipes-id.test.tsx": {
     "eslint(no-unused-vars)": 2,
-    "typescript(no-explicit-any)": 99
+    "typescript(no-explicit-any)": 98
   },
   "test/routes/recipes-index.test.tsx": {
     "typescript(no-explicit-any)": 12

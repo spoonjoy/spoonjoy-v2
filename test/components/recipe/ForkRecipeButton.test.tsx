@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createTestRoutesStub } from "../../utils";
-import { ForkRecipeButton } from "../../../app/components/recipe/ForkRecipeButton";
+import { ForkRecipeButton, ForkRecipeDialog } from "../../../app/components/recipe/ForkRecipeButton";
 
 function renderButton(
   props?: Partial<React.ComponentProps<typeof ForkRecipeButton>>,
@@ -128,7 +129,7 @@ describe("ForkRecipeButton", () => {
     expect(submit.getAttribute("type")).toBe("submit");
   });
 
-  it("sends one fork token per opening of the dialog, so a double submit makes one fork", async () => {
+  it("keeps the fork token when the dialog is closed and opened again", async () => {
     renderButton({ isOwner: false });
     const token = () => (document.querySelector("form input[name='forkToken']") as HTMLInputElement).value;
 
@@ -140,6 +141,31 @@ describe("ForkRecipeButton", () => {
     await userEvent.click(await screen.findByRole("button", { name: /cancel/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: /^fork$/i }));
+    await screen.findByRole("dialog");
+    expect(token()).toMatch(/^[0-9a-f-]{36}$/);
+    expect(token()).toBe(first);
+  });
+
+  it("uses a new token when returning after opening the new copy", async () => {
+    const dialog = (recipeId: string, open: boolean) => (
+      <ForkRecipeDialog open={open} onOpenChange={() => {}} recipeId={recipeId} recipeTitle="Soup" sourceChefUsername="chef" isOwner />
+    );
+    let show!: (shown: React.ReactNode) => void;
+    const Stub = createTestRoutesStub([{
+      path: "/",
+      Component: () => {
+        const [shown, setShown] = useState<React.ReactNode>(dialog("r1", false));
+        show = setShown;
+        return shown;
+      },
+    }]);
+    render(<Stub />);
+    const token = () => (document.querySelector("form input[name='forkToken']") as HTMLInputElement).value;
+    await act(async () => show(dialog("r1", true)));
+    await screen.findByRole("dialog");
+    const first = token();
+    await act(async () => show(dialog("copy", false)));
+    await act(async () => show(dialog("r1", true)));
     await screen.findByRole("dialog");
     expect(token()).toMatch(/^[0-9a-f-]{36}$/);
     expect(token()).not.toBe(first);
@@ -166,6 +192,7 @@ describe("ForkRecipeButton", () => {
     await userEvent.click(screen.getByRole("button", { name: /^fork$/i }));
     await screen.findByRole("dialog");
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(token()).toBe(sent);
   });
 
   it("shows nothing for an answer without a message", async () => {

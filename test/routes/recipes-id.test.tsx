@@ -8,6 +8,7 @@ import { Link, Outlet, redirect, useLocation, useNavigate, useNavigationType, us
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { Toaster } from "~/components/ouro/toast/toaster";
+import { savedEarlierAnswer } from "~/lib/d1-write-retry.server";
 
 vi.mock("~/lib/ouro/share", async () => {
   const actual = await vi.importActual<typeof import("~/lib/ouro/share")>("~/lib/ouro/share");
@@ -2324,7 +2325,7 @@ describe("Recipes $id Route", () => {
       expect(response).toBeNull();
     });
 
-    it("should throw 404 for soft-deleted recipe in action", async () => {
+    it("redirects when the owner deletes an already soft-deleted recipe", async () => {
       // Soft delete the recipe
       await db.recipe.update({
         where: { id: recipeId },
@@ -2339,11 +2340,7 @@ describe("Recipes $id Route", () => {
           context: { cloudflare: { env: null } },
           params: { id: recipeId },
         } as any)
-      ).rejects.toSatisfy((error: any) => {
-        expect(error).toBeInstanceOf(Response);
-        expect(error.status).toBe(404);
-        return true;
-      });
+      ).resolves.toMatchObject({ status: 302 });
     });
 
     it("creates cookbook, saves recipe, and returns created cookbook for immediate UI reflection", async () => {
@@ -2993,6 +2990,49 @@ describe("Recipes $id Route", () => {
       }
       await act(async () => answer({ error: "That change was refused." }));
       expect(await screen.findAllByText("That change was refused.", { selector: "[data-slot='toaster-title']" })).toHaveLength(1);
+    });
+
+    it("keeps the cookbook token after a lost answer and retains a changed title", async () => {
+      const user = userEvent.setup();
+      const sent: { token: unknown; title: unknown }[] = [];
+      const answers = [
+        () => Promise.reject(new TypeError("Failed to fetch")),
+        async () => ({
+          ...savedEarlierAnswer({ id: "new", sameForm: null }, { id: "cb-soups", name: "“Soups”", href: "/cookbooks/cb-soups" }, { intent: "createCookbookAndSave" }).data,
+          newCookbook: { id: "cb-soups", title: "Soups" },
+        }),
+        async () => ({ success: true, newCookbook: { id: "cb-stews", title: "Stews" } }),
+      ];
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: () => <><RecipeDetail /><Toaster /></>,
+        loader: () => saveModalMockData,
+        action: async (args) => {
+          const form = await args.request.clone().formData();
+          sent.push({ token: form.get("cookbookToken"), title: form.get("title") });
+          return clientAction({ ...args, serverAction: answers.shift()! } as never);
+        },
+      }]);
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      await screen.findByRole("heading", { name: "Save Modal Recipe" });
+      await openSaveModalFromHeader();
+      const title = await screen.findByLabelText("Create new cookbook");
+      const create = screen.getByRole("button", { name: "Create & Save" });
+      await user.type(title, "Soups");
+      await user.click(create);
+      await screen.findAllByText(/No answer from Spoonjoy/);
+      await user.clear(title);
+      await user.type(title, "Stews");
+      await user.click(create);
+      expect((await screen.findAllByText(/^“Soups” was saved the first time you sent this\./)).length).toBeGreaterThan(0);
+      expect(await screen.findByTestId("cookbook-item-cb-soups")).toHaveAttribute("aria-pressed", "true");
+      expect(title).toHaveValue("Stews");
+      await user.click(create);
+      expect(await screen.findByTestId("cookbook-item-cb-stews")).toHaveAttribute("aria-pressed", "true");
+      expect(sent[0].token).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent[1].token).toBe(sent[0].token);
+      expect(sent[2].token).not.toBe(sent[1].token);
+      await closeSaveModal(user);
     });
 
     it("shows a failed Create & Save's error in the save modal and clears it when the title changes", async () => {

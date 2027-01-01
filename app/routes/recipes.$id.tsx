@@ -67,7 +67,7 @@ import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync"
 import { endTimerCook, forgetTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
-import { finishWrite, unfinishedWriteToken } from "~/hooks/use-write-token";
+import { finishWrite, unfinishedWriteToken, useAnswerWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
@@ -170,7 +170,11 @@ export async function clientAction(args: Route.ClientActionArgs) {
     }
   };
   try {
-    const result = formData.has("sendId") ? await tellSenderOutcome(args, serverAction) : await serverAction();
+    const result = formData.has("sendId")
+      ? await tellSenderOutcome(args, serverAction)
+      : intent === SAVE_RECIPE_VIEW_INTENT
+        ? await serverAction()
+        : await keepPageWhenLost(args);
     confirmDeletion(result);
     return result;
   } catch (error) {
@@ -198,6 +202,7 @@ type RecipeDetailActionData = {
   success?: boolean;
   intent?: string;
   spoon?: { id?: string };
+  savedEarlier?: unknown;
   /** Why the action failed, such as the database being briefly unavailable (a 503). */
   error?: unknown;
 };
@@ -513,6 +518,8 @@ function RecipeDetail() {
   useEffect(() => {
     if (actionData?.intent === "createSpoon" && typeof actionData.error === "string") {
       setSpoonAnswer(actionData);
+    } else if (actionData === null || actionData?.savedEarlier) {
+      setSpoonAnswer(undefined);
     }
   }, [actionData]);
 
@@ -696,11 +703,13 @@ function RecipeDetail() {
     setIsAlreadyInList(hasIngredientsInShoppingList);
   }, [hasIngredientsInShoppingList]);
 
+  const createdCookbook = (createCookbookFetcher.data as { newCookbook?: CookbookListItem } | null | undefined)?.newCookbook;
+  const cookbookToken = useAnswerWriteToken(createCookbookFetcher.data, Boolean(createdCookbook));
+
   useEffect(() => {
     const result = createCookbookFetcher.data as { success?: unknown; newCookbook?: CookbookListItem } | undefined;
     if (
-      result?.success === true &&
-      result.newCookbook &&
+      result?.newCookbook &&
       lastHandledCreatedCookbookId.current !== result.newCookbook.id
     ) {
       const nextState = applyCreatedCookbookState(
@@ -710,8 +719,8 @@ function RecipeDetail() {
       );
       setAvailableCookbooks(nextState.cookbooks);
       setSavedCookbookIds([...nextState.savedCookbookIds]);
-      setNewCookbookTitle((current) => current.trim() === result.newCookbook?.title ? "" : current);
-      setCookbookToFocus(result.newCookbook.id);
+      setNewCookbookTitle((current) => result.success === true && current.trim() === result.newCookbook?.title ? "" : current);
+      setCookbookToFocus((current) => result.success === true ? result.newCookbook!.id : current);
       lastHandledCreatedCookbookId.current = result.newCookbook.id;
     }
   }, [createCookbookFetcher.data, availableCookbooks, savedCookbookIds]);
@@ -758,6 +767,7 @@ function RecipeDetail() {
     const form = new FormData();
     form.set("intent", "createCookbookAndSave");
     form.set("title", title);
+    form.set("cookbookToken", cookbookToken);
     const creation = `new cookbook for ${recipe.id}`;
     const sentAt = timesMoved.current;
     toast.dismiss(creation);
@@ -868,6 +878,7 @@ function RecipeDetail() {
         isOriginCookCandidate={isOriginCookCandidate}
         coverPromptMode={coverPromptMode}
         errors={spoonErrors}
+        answer={actionData}
       />
 
       {layoutDialog}
@@ -1011,7 +1022,7 @@ function RecipeDetail() {
           />
         ) : null}
 
-        <div className="mt-10 space-y-4 print:hidden" data-testid="recipe-cooks">
+        <div id="cooks" className="mt-10 space-y-4 print:hidden" data-testid="recipe-cooks">
           <Heading level={2} size="xl">
             Cooks
           </Heading>

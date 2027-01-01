@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { Fetcher } from 'react-router'
 import { Button } from '~/components/ouro/button/button'
 import { Field } from '~/components/ouro/field/field'
 import { FieldControl } from '~/components/ouro/field/field-parts'
@@ -14,18 +15,35 @@ export interface ManualIngredientInputProps {
   onAdd: (ingredient: { quantity: number; unit: string; ingredientName: string }) => void
   disabled?: boolean
   loading?: boolean
+  saver?: Pick<Fetcher<{ success?: boolean }>, 'state' | 'data'>
 }
 
 export function ManualIngredientInput({
   onAdd,
   disabled = false,
   loading = false,
+  saver,
 }: ManualIngredientInputProps) {
   const [quantity, setQuantity] = useState<string>('')
   const [unit, setUnit] = useState('')
   const [ingredientName, setIngredientName] = useState('')
 
   const isDisabled = disabled || loading
+  const isSaving = saver !== undefined && saver.state !== 'idle'
+  const sent = useRef<{ quantity: string; unit: string; ingredientName: string; answerBefore: unknown } | null>(null)
+
+  const clear = () => {
+    setQuantity('')
+    setUnit('')
+    setIngredientName('')
+  }
+
+  useEffect(() => {
+    const words = sent.current
+    if (!words || saver?.state !== 'idle' || saver.data === words.answerBefore || !saver.data?.success) return
+    sent.current = null
+    if (quantity === words.quantity && unit === words.unit && ingredientName === words.ingredientName) clear()
+  }, [saver?.state, saver?.data, quantity, unit, ingredientName])
 
   // Not a <form>: this sits inside the Add Step page's own form, and a nested
   // form is invalid HTML. The fields have no name and are not `required`, so
@@ -33,6 +51,7 @@ export function ManualIngredientInput({
   // ingredient here instead of submitting it. aria-required describes this local
   // add operation without adding a blocking constraint to the surrounding form.
   const handleAdd = () => {
+    if (isSaving) return
     const trimmedUnit = unit.trim()
     const trimmedIngredientName = ingredientName.trim()
     const parsedQuantity = parseFloat(quantity)
@@ -47,16 +66,14 @@ export function ManualIngredientInput({
       return
     }
 
+    if (saver) sent.current = { quantity, unit, ingredientName, answerBefore: saver.data }
     onAdd({
       quantity: parsedQuantity,
       unit: trimmedUnit,
       ingredientName: trimmedIngredientName,
     })
 
-    // Clear form after successful submission
-    setQuantity('')
-    setUnit('')
-    setIngredientName('')
+    if (!saver) clear()
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -110,7 +127,8 @@ export function ManualIngredientInput({
           type="button"
           onClick={handleAdd}
           disabled={isDisabled}
-          aria-busy={loading}
+          loading={isSaving}
+          aria-busy={loading || isSaving}
           aria-label="Add ingredient"
           className="sm:self-end"
         >

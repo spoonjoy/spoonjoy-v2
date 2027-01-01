@@ -18,7 +18,7 @@ import {
 } from "~/lib/recipe-image";
 import { localDateTimeToIso } from "~/lib/cooked-at";
 import { claim } from "~/lib/ouro/claims";
-import { newBrowserId } from "~/lib/browser-id";
+import { useAnswerWriteToken } from "~/hooks/use-write-token";
 
 /* istanbul ignore next -- @preserve backdrop closes are intentionally ignored while a post is in flight */
 function ignoreCloseWhilePosting() {}
@@ -31,6 +31,7 @@ export interface SpoonDialogProps {
   coverPromptMode?: "none" | "first-photo" | "optional-update";
   /** Messages bound to this dialog's actual accepted response with formErrors. */
   errors?: ReadonlyFormErrors;
+  answer?: { success?: unknown; intent?: unknown; savedEarlier?: unknown } | null;
 }
 
 export function SpoonDialog({
@@ -40,6 +41,7 @@ export function SpoonDialog({
   isOriginCookCandidate,
   coverPromptMode = "none",
   errors: formErrors,
+  answer,
 }: SpoonDialogProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const submitInFlightRef = useRef(false);
@@ -51,14 +53,11 @@ export function SpoonDialog({
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [useAsRecipeCover, setUseAsRecipeCover] = useState(false);
   const [submitStarted, setSubmitStarted] = useState(false);
-  // One cook per opening of the dialog: a resubmit (after the server could not save it, or a
-  // double tap) carries the same token, and the server logs one cook for it. It is made when the
-  // dialog opens, in the browser, never during server rendering.
-  const [spoonToken, setSpoonToken] = useState("");
-
-  useEffect(() => {
-    if (isOpen) setSpoonToken(newBrowserId());
-  }, [isOpen]);
+  // Keep the token across dialog openings until an answer settles the cook.
+  const spoonToken = useAnswerWriteToken(
+    answer,
+    Boolean(answer?.savedEarlier) || (answer?.success === true && answer.intent === "createSpoon"),
+  );
 
   useEffect(() => {
     if (!isOpen) {

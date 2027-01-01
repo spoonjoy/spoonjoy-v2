@@ -12,6 +12,7 @@ import { createUser } from "~/lib/auth.server";
 import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
+import { writesAtOnce } from "../helpers/flaky-d1";
 
 const platform = vi.hoisted(() => ({ getRequestDb: vi.fn() }));
 vi.mock("~/lib/route-platform.server", async (importOriginal) => ({
@@ -158,6 +159,68 @@ describe("recipes.$id action on a D1 binding", () => {
     expect(platform.getRequestDb).not.toHaveBeenCalled();
   });
 
+  describe("Create & Save sent again after its answer was lost", () => {
+    const cookbookToken = "3b1f7a52-4a53-4d0e-9d3b-0c2f4f4f2a11";
+    const send = (title: string, binding?: unknown) => post({ intent: "createCookbookAndSave", title, cookbookToken }, binding);
+    const saved = async () => (await db.cookbook.findMany({
+      where: { authorId: chefId },
+      orderBy: { title: "asc" },
+      select: { title: true, _count: { select: { recipes: true } } },
+    })).map((cookbook) => `${cookbook.title}: ${cookbook._count.recipes}`);
+
+    it("answers as the first send did, with one cookbook", async () => {
+      const first = await send("Breads");
+      expect(first).toEqual({ success: true, newCookbook: { id: expect.any(String), title: "Breads" } });
+      expect(await send("Breads")).toEqual(first);
+      expect(await saved()).toEqual(["Breads: 1", "Weeknights: 0"]);
+    });
+
+    it("ignores the sender tracking number when the same title is retried", async () => {
+      const first = await post({ intent: "createCookbookAndSave", title: "Breads", cookbookToken, sendId: "1" });
+      expect(await post({ intent: "createCookbookAndSave", title: "Breads", cookbookToken, sendId: "2" })).toEqual(first);
+      expect(await saved()).toEqual(["Breads: 1", "Weeknights: 0"]);
+    });
+
+    it("makes one cookbook when both sends arrive together", async () => {
+      const together = writesAtOnce(d1.binding, /INSERT INTO "Cookbook"/);
+      const [one, other] = await Promise.all([send("Breads", together), send("Breads", together)]);
+      expect(one).toMatchObject({ success: true });
+      expect(other).toEqual(one);
+      expect(await saved()).toEqual(["Breads: 1", "Weeknights: 0"]);
+    });
+
+    it("says a changed title's first cookbook was saved, and makes no other", async () => {
+      const { id } = (await send("Breads")).newCookbook as { id: string };
+      const changed = await send("Loaves");
+      expect(changed.init?.status).toBe(409);
+      expect(changed.data).toMatchObject({
+        intent: "createCookbookAndSave",
+        newCookbook: { id, title: "Breads" },
+        savedEarlier: { href: `/cookbooks/${id}`, message: expect.stringMatching(/^“Breads” was saved the first time you sent this\. What you changed/) },
+      });
+      expect(await saved()).toEqual(["Breads: 1", "Weeknights: 0"]);
+    });
+
+    it("still refuses a title of another cookbook", async () => {
+      expect((await send("Weeknights")).data).toEqual({ error: "You already have a cookbook with this title", intent: "createCookbookAndSave" });
+    });
+
+    it("makes the cookbook when the first one is deleted while this send looks for it", async () => {
+      await send("Breads");
+      const binding = {
+        ...d1.binding,
+        batch: async (statements: never[]) => {
+          if (statements.some((statement) => /SELECT "id", "title" FROM "Cookbook"/.test((statement as { sql: string }).sql))) {
+            await db.cookbook.deleteMany({ where: { title: "Breads" } });
+          }
+          return d1.binding.batch(statements);
+        },
+      };
+      expect(await send("Loaves", binding)).toMatchObject({ success: true, newCookbook: { title: "Loaves" } });
+      expect(await saved()).toEqual(["Loaves: 1", "Weeknights: 0"]);
+    });
+  });
+
   it("deletes the chef's own cook, and answers 400, 403 and 404 as before", async () => {
     const spoon = await db.recipeSpoon.create({ data: { chefId, recipeId } });
     const someoneElses = await db.recipeSpoon.create({ data: { chefId: (await makeChef("cook")).id, recipeId } });
@@ -262,17 +325,17 @@ describe("recipes.$id action on a D1 binding", () => {
     expect(platform.getRequestDb).not.toHaveBeenCalled();
   });
 
-  it("answers a delete of someone else's recipe 403, and of a missing or trashed one 404", async () => {
+  it("answers a delete of someone else's recipe 403, a missing one 404, and the owner's trashed one as before", async () => {
     await expect(post({ intent: "delete" })).rejects.toMatchObject({ status: 403 });
     expect((await db.recipe.findUniqueOrThrow({ where: { id: recipeId } })).deletedAt).toBeNull();
     await expect(post({ intent: "delete" }, d1.binding, "missing")).rejects.toMatchObject({ status: 404 });
     const ownId = (await db.recipe.create({ data: { title: "Gone", chefId, deletedAt: new Date() } })).id;
-    await expect(post({ intent: "delete" }, d1.binding, ownId)).rejects.toMatchObject({ status: 404 });
+    await expect(post({ intent: "delete" }, d1.binding, ownId)).resolves.toMatchObject({ status: 302 });
     expect(await db.nativeSyncTombstone.count()).toBe(0);
     expect(platform.getRequestDb).not.toHaveBeenCalled();
   });
 
-  it("answers 404 when the recipe goes to the trash between the owner check and the write, and rethrows any other write failure", async () => {
+  it("writes nothing more when the recipe is trashed between the owner check and write, and rethrows other failures", async () => {
     const ownId = (await db.recipe.create({ data: { title: "Stew", chefId } })).id;
     // The session check is a single query; batch 1 is the owner read and the write batch comes second.
     function onWrite(write: () => Promise<void>) {
@@ -289,7 +352,7 @@ describe("recipes.$id action on a D1 binding", () => {
     const trashedMeanwhile = onWrite(async () => {
       await db.recipe.update({ where: { id: ownId }, data: { deletedAt: new Date() } });
     });
-    await expect(post({ intent: "delete" }, trashedMeanwhile, ownId)).rejects.toMatchObject({ status: 404 });
+    await expect(post({ intent: "delete" }, trashedMeanwhile, ownId)).resolves.toMatchObject({ status: 302 });
     expect(await db.nativeSyncTombstone.count()).toBe(0);
 
     await db.recipe.update({ where: { id: ownId }, data: { deletedAt: null } });
