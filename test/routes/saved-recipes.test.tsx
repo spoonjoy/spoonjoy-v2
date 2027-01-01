@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { db } from "~/lib/db.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { loader, meta } from "~/routes/saved-recipes";
+import { matchesSavedRecipeQuery, type SavedRecipe } from "~/lib/collection-reads.server";
 import SavedRecipes from "~/routes/saved-recipes";
 import { createTestRoutesStub } from "../utils";
 import {
@@ -270,5 +271,24 @@ describe("Saved Recipes drawer route", () => {
 
     expect(await screen.findByRole("heading", { name: "No matching saved recipes" })).toBeInTheDocument();
     expect(screen.getByText("Try a different cookbook, chef, or recipe term.")).toBeInTheDocument();
+  });
+
+  // The search box's hint names the kinds of words that find a saved recipe, so each must find one by that alone.
+  it("finds a saved recipe by each kind of word its search box suggests", async () => {
+    const plain: SavedRecipe = { id: "recipe-1", title: "Lentils", description: null, servings: null, chef: { id: "chef-1", username: "maria" }, savedCookbookTitles: [] };
+    const foundOnlyBy: Record<string, SavedRecipe> = {
+      cookbook: { ...plain, savedCookbookTitles: ["Zest Shelf"] },
+      chef: { ...plain, chef: { id: "chef-2", username: "zestcook" } },
+      recipe: { ...plain, title: "Zest Lentils" },
+    };
+    const Stub = createTestRoutesStub([{ path: "/saved-recipes", Component: SavedRecipes, loader: () => ({ query: "", recipes: [] }) }]);
+    render(<Stub initialEntries={["/saved-recipes"]} />);
+
+    const hint = (await screen.findByRole("searchbox", { name: "Search saved recipes" })).getAttribute("placeholder") ?? "";
+    expect(matchesSavedRecipeQuery(plain, "zest")).toBe(false);
+    for (const kind of hint.split(", ")) {
+      expect(foundOnlyBy[kind], `"${kind}" in the hint names no field Saved search reads`).toBeDefined();
+      expect(matchesSavedRecipeQuery(foundOnlyBy[kind], "zest"), kind).toBe(true);
+    }
   });
 });
