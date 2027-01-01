@@ -1,0 +1,19 @@
+name: Report slow checks
+
+# Once a day, this looks for checks that take ten minutes or more on pull requests or in the merge queue, and keeps one issue for each
+# workflow that has some, or comments on the issue somebody already opened about them. It changes nothing else.
+# What counts as slow: https://github.com/ourostack/.github/blob/main/tools/red-main/README.md
+on:
+  schedule:
+    - cron: "47 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    uses: ourostack/.github/.github/workflows/slow-checks-reusable.yml@a7f5017dc9afcfc4e8b62751ff10e4f6db7b8271 # v1
