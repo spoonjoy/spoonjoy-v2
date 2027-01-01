@@ -11,6 +11,7 @@ import type { Locator, Page } from "@playwright/test";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { chooseMenuItem } from "./support/menu";
+import { clickInSheet } from "./support/sheet";
 import { personaStorageStatePath, scratchDesktop, scratchDesktopStorageStatePath, scratchStorageStatePath } from "./support/personas";
 import { requiredLabel } from "./support/forms";
 import { recordCookSyncRequests } from "./support/cook-sync-evidence";
@@ -554,7 +555,7 @@ test.describe("Recipe create and edit", () => {
     await waitForHydration(page);
     await page.getByRole("button", { name: "Plan a meal for Thursday", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Add to Thursday, Mar 4", exact: true });
-    await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+    await clickInSheet(sheet, sheet.getByRole("radio", { name: "Note", exact: true }));
     await sheet.getByRole("textbox", { name: "Title", exact: true }).fill("Eat out");
     const note = sheet.getByRole("textbox", { name: "Note", exact: true });
     await note.fill("Tacos on Main Street");

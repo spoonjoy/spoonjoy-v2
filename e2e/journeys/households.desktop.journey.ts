@@ -12,6 +12,7 @@ import { waitForHydrationOnLoad } from "./support/app-ready";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { attachCapturedMail, waitForCapturedMail } from "./support/captured-mail";
 import { scratch, scratchDesktop, scratchDesktopStorageStatePath, scratchStorageStatePath } from "./support/personas";
+import { clickInSheet } from "./support/sheet";
 
 const SCRATCH_INDEX = 10;
 
@@ -237,7 +238,7 @@ test.describe("Households", () => {
       await expect(tuesday.getByRole("button", { name: "Add to Tuesday", exact: true })).toHaveCount(0);
       await tuesday.getByRole("button", { name: "Plan a meal for Tuesday", exact: true }).click();
       const sheet = page.getByRole("dialog", { name: "Add to Tuesday, Mar 2", exact: true });
-      await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+      await clickInSheet(sheet, sheet.getByRole("radio", { name: "Note", exact: true }));
       await sheet.getByRole("textbox", { name: "Title", exact: true }).fill("Pizza night");
       await sheet.getByRole("button", { name: "Add note", exact: true }).click();
       await expect(sheet).toBeHidden();

@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./support/journey";
 import { waitForHydration, waitForHydrationOnLoad } from "./support/app-ready";
 import { personaStorageStatePath } from "./support/personas";
+import { clickInSheet } from "./support/sheet";
 
 test.use({ storageState: personaStorageStatePath("friend") });
 
@@ -85,7 +86,7 @@ test("a note for one day comes back on that day only", async ({ page }, testInfo
   const noteFor = async (tab: Page, weekday: string, date: string) => {
     await tab.getByRole("button", { name: `Plan a meal for ${weekday}`, exact: true }).click();
     const sheet = tab.getByRole("dialog", { name: new RegExp(date) });
-    await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+    await clickInSheet(sheet, sheet.getByRole("radio", { name: "Note", exact: true }));
     return sheet;
   };
 
