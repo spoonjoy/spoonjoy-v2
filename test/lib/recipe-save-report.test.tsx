@@ -27,18 +27,19 @@ describe("the recipe save's report", () => {
     ["worked when the server opens the saved recipe", async () => { throw redirect("/recipes/r1"); }, "worked"],
     ["failed when the server refuses it", async () => ({ errors: { title: "Title is required" } }), "failed"],
     ["failed when a signed-out cook is sent to sign in", async () => { throw redirect("/login?redirectTo=%2Frecipes%2Fr1%2Fedit"); }, "failed"],
+    ["failed when the server breaks", async () => { throw new Response(null, { status: 500 }); }, "failed"],
     ["failed when the connection drops", async () => { throw new TypeError("Failed to fetch"); }, "failed"],
   ])("says it %s", async (_, serverAction, outcome) => {
     await press(serverAction);
     expect(outcomes()).toEqual([`recipe-save ${outcome}`]);
   });
 
-  it("says it was cancelled when the cook left before the answer", async () => {
-    const left = new AbortController();
+  it("says it was cancelled when the save's request was stopped", async () => {
+    const stopped = new AbortController();
     await press(async () => {
-      left.abort();
-      throw new DOMException("left", "AbortError");
-    }, { signal: left.signal });
+      stopped.abort();
+      throw new DOMException("stopped", "AbortError");
+    }, { signal: stopped.signal });
     expect(outcomes()).toEqual(["recipe-save cancelled"]);
   });
 
