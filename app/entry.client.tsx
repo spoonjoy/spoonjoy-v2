@@ -3,7 +3,8 @@ import { hydrateRoot } from "react-dom/client";
 import { HydratedRouter } from "react-router/dom";
 import posthog from "posthog-js";
 import { PostHogProvider } from "@posthog/react";
-import { resolvePostHogConfig } from "~/lib/analytics";
+import { captureSafeClientEvent, resolvePostHogConfig } from "~/lib/analytics";
+import { onActionReport } from "~/lib/ouro/action-reports";
 import { holdLinkContact } from "~/domains/platform";
 import { noteEarlyTyping } from "~/lib/kept-typing";
 
@@ -25,6 +26,7 @@ if (posthogConfig.enabled) {
       maskAllInputs: true, // Mask form inputs
     },
   });
+  onActionReport((report) => captureSafeClientEvent(posthog, "spoonjoy.action", { ...report }));
 }
 
 noteEarlyTyping();

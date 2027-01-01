@@ -19,7 +19,7 @@ async function importEntryClientWithEnv(env: Record<string, string>) {
 
   // The page's address as analytics first sees it.
   const addressAtInit: string[] = [];
-  const posthog = { init: vi.fn((_key: string, _options: PostHogInitOptions) => { addressAtInit.push(window.location.href); }) };
+  const posthog = { capture: vi.fn(), init: vi.fn((_key: string, _options: PostHogInitOptions) => { addressAtInit.push(window.location.href); }) };
   const hydrateRoot = vi.fn();
 
   vi.doMock("posthog-js", () => ({
@@ -104,6 +104,18 @@ describe("client PostHog bootstrap", () => {
       },
     });
     expect(result.hydrateRoot).toHaveBeenCalledWith(document, expect.anything());
+  });
+
+  it("sends the app's action reports to PostHog, and nowhere when analytics is off", async () => {
+    const on = await importEntryClientWithEnv({ VITE_POSTHOG_KEY: "ph_test_key", VITE_POSTHOG_DISABLED: "" });
+    (await import("~/lib/ouro/action-reports")).startActionReport("recipe-save", { experiment: "save-words", version: "short" })("failed");
+    expect(on.posthog.capture.mock.calls).toEqual([
+      ["spoonjoy.action", { action: "recipe-save", outcome: "failed", ms: expect.any(Number), experiment: "save-words", version: "short" }],
+    ]);
+
+    const off = await importEntryClientWithEnv({ VITE_POSTHOG_KEY: "ph_test_key", VITE_POSTHOG_DISABLED: "yes" });
+    (await import("~/lib/ouro/action-reports")).startActionReport("recipe-save")("worked");
+    expect(off.posthog.capture).not.toHaveBeenCalled();
   });
 
   it("takes an invited person's address out of the link before PostHog starts, and keeps it for the page", async () => {

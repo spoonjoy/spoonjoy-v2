@@ -2,6 +2,7 @@ export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
 const TRUE_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
 const SAFE_CLIENT_EVENT_NAMES = new Set([
+  "spoonjoy.action",
   "spoonjoy.developer.docs.viewed",
   "spoonjoy.developer.playground.viewed",
   "spoonjoy.developer.playground.surface_selected",
@@ -12,11 +13,14 @@ const SAFE_CLIENT_EVENT_NAMES = new Set([
   "spoonjoy.developer.playground.response_received",
 ]);
 const SAFE_CLIENT_PROPERTY_KEYS = new Set([
+  "action",
   "auth_flow_count",
   "auth_mode",
   "auth_status",
   "client_scenario_count",
+  "experiment",
   "method",
+  "ms",
   "operation_auth",
   "operation_count",
   "operation_group",
@@ -31,6 +35,7 @@ const SAFE_CLIENT_PROPERTY_KEYS = new Set([
   "surface",
   "validation_error_count",
   "latency_bucket",
+  "version",
 ]);
 const SAFE_CLIENT_STRING_PATTERN = /^[A-Za-z0-9 _./:{}-]+$/;
 const SECRET_VALUE_PATTERN = /\b(?:sj|ort|sjdc|oac)_[A-Za-z0-9_-]+\b/i;
@@ -43,6 +48,7 @@ export type PostHogEnv = {
 };
 
 export type SafeClientTelemetryEventName =
+  | "spoonjoy.action"
   | "spoonjoy.developer.docs.viewed"
   | "spoonjoy.developer.playground.viewed"
   | "spoonjoy.developer.playground.surface_selected"
