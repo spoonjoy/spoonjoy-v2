@@ -138,17 +138,22 @@ const UNSAFE_PROPERTY_KEYS = new Set([
 ]);
 
 const STACK_FRAMES_KEPT = 50;
-const STACK_FRAME_RE = /^\s+at (?:(.+?) \()?(.+?)(?::(\d+):(\d+))?\)?$/;
+// A message can hold text from anywhere, and the pattern below gets slow on long lines.
+const STACK_LINE_MAX = 1000;
+const LARGEST_LINE_NUMBER = 0xffffffff;
+const STACK_FRAME_RE = /^\s+at (?:(.+?) \(|async )?(.+?)(?::(\d+):(\d+))?\)?$/;
 
 /**
  * A V8 stack as PostHog's frames, which run from the entry point to the crash. A built file's hash changes with every
  * deploy, so it is left out: PostHog would otherwise open a new issue for the same failure each time.
  */
-function stackFrames(stack: string) {
+function stackFrames(stack: string, message: string) {
+  const messageAt = stack.indexOf(message);
   return stack
+    .slice(messageAt < 0 ? 0 : messageAt + message.length)
     .split("\n")
     .flatMap((line) => {
-      const match = STACK_FRAME_RE.exec(line);
+      const match = line.length > STACK_LINE_MAX ? null : STACK_FRAME_RE.exec(line);
       if (!match) return [];
       const [, name, file, lineno, colno] = match;
       return [{
@@ -156,7 +161,7 @@ function stackFrames(stack: string) {
         lang: "javascript",
         function: name ?? "<anonymous>",
         filename: file.replace(/-[\w-]{8}(?=\.js$)/, ""),
-        ...(lineno ? { lineno: Number(lineno), colno: Number(colno) } : {}),
+        ...(Math.max(Number(lineno), Number(colno)) <= LARGEST_LINE_NUMBER ? { lineno: Number(lineno), colno: Number(colno) } : {}),
         resolved: true,
         in_app: lineno !== undefined && !file.includes("node_modules"),
       }];
@@ -166,7 +171,7 @@ function stackFrames(stack: string) {
 }
 
 function exceptionProps(type: string, message: string, stack: string | null): Record<string, unknown> {
-  const frames = stackFrames(stack ?? "");
+  const frames = stackFrames(stack ?? "", message);
   return {
     $exception_type: type,
     $exception_message: message,
