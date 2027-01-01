@@ -12,6 +12,7 @@ import { test, expect, type ExpectConsoleError, type VerifyAfterReload } from ".
 import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { personaStorageStatePath, scratchStorageStateForProject } from "./support/personas";
+import { clickInSheet } from "./support/sheet";
 
 const WEEK = "2027-03-01";
 const SALMON = { id: "qa-kitchen-recipe-salmon", title: "Miso Glazed Salmon" };
@@ -162,7 +163,7 @@ test.describe("Meal planner", () => {
     // A note for Thursday's lunch, from the empty day's own button.
     await thursday.getByRole("button", { name: "Plan a meal for Thursday", exact: true }).click();
     const thursdaySheet = addSheet(page, "Thursday, Mar 4");
-    await thursdaySheet.getByRole("radio", { name: "Note", exact: true }).click();
+    await clickInSheet(thursdaySheet, thursdaySheet.getByRole("radio", { name: "Note", exact: true }));
     await thursdaySheet.getByRole("combobox", { name: "Meal", exact: true }).selectOption({ label: "Lunch" });
     await thursdaySheet.getByRole("textbox", { name: "Title", exact: true }).fill("Eat out");
     await thursdaySheet.getByRole("textbox", { name: "Note", exact: true }).fill("Tacos on Main Street");
@@ -336,7 +337,7 @@ test.describe("Meal planner", () => {
       await page.goto(`/plan?recipe=${SALMON.id}`);
       await waitForHydration(page);
       const sheet = addSheet(page, today);
-      await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+      await clickInSheet(sheet, sheet.getByRole("radio", { name: "Note", exact: true }));
       await sheet.getByRole("textbox", { name: "Title", exact: true }).fill(title);
       answer();
       expect((await secondLoad).status()).toBe(500);
