@@ -14,13 +14,14 @@ export interface LaunchWatchEnv extends GitHubSignIn {
   APP_REPOSITORY: string;
   STATE: {
     get(key: string): Promise<string | null>;
-    put(key: string, value: string): Promise<void>;
+    put(key: string, value: string, options?: { expirationTtl: number }): Promise<void>;
   };
 }
 
 type Platform = "ios" | "macos";
 type Release = { platform: Platform; build: string; sent: string };
 type Trouble = { at: string; version: string };
+type Pending = Trouble & { build: string };
 export type Launches = { opened?: string; trouble?: Trouble; issue?: number; testIssue?: number };
 type Deps = { fetchImpl?: typeof fetch; now?: () => number; log?: (...args: unknown[]) => void };
 
@@ -30,6 +31,12 @@ export const RELEASES_FRESH_MS = 60_000;
 
 const NAMES: Record<Platform, string> = { ios: "iPhone and iPad", macos: "Mac" };
 const launchKey = ({ platform, build }: { platform: Platform; build: string }) => `app-launches:${platform}:${build}`;
+// A fixed number of slots bounds unauthenticated reports. Colliding builds replace one another.
+const pendingKey = ({ platform, build }: { platform: Platform; build: string }, outcome: "opened" | "crash_loop") =>
+  `app-launch-pending:${platform}:${outcome}:${Number(build) % 1024}`;
+const PENDING_TTL = 7 * 24 * 60 * 60;
+
+class ReleaseLookupError extends Error {}
 
 async function readJson<T>(env: LaunchWatchEnv, key: string): Promise<T | null> {
   const raw = await env.STATE.get(key);
@@ -37,21 +44,26 @@ async function readJson<T>(env: LaunchWatchEnv, key: string): Promise<T | null> 
 }
 
 /** The builds sent to Apple, newest first. */
-async function releases(env: LaunchWatchEnv, { fetchImpl = fetch, now = Date.now }: Deps, missing: (known: Release[]) => boolean) {
+async function releases(env: LaunchWatchEnv, { fetchImpl = fetch, now = Date.now }: Deps, missing: (known: Release[]) => boolean, force = false) {
   const kept = await readJson<{ at: number; builds: Release[] }>(env, RELEASES_KEY);
-  if (kept && (now() - kept.at < RELEASES_FRESH_MS || !missing(kept.builds))) return kept.builds;
-  if (!env.GITHUB_TOKEN) return kept?.builds ?? [];
+  if (kept && !force && (now() - kept.at < RELEASES_FRESH_MS || !missing(kept.builds))) return { builds: kept.builds, checked: false };
+  if (!env.GITHUB_TOKEN) return { builds: kept?.builds ?? [], checked: true };
   // The app is installed on GITHUB_REPOSITORY only, so the token reads this one.
-  const deployments = await new GitHub(env.APP_REPOSITORY, { GITHUB_TOKEN: env.GITHUB_TOKEN }, fetchImpl).request<
-    Array<{ created_at: string; payload: { build?: number; platform?: string } }>
-  >("GET", "/deployments?environment=testflight-builds&per_page=100");
+  let deployments;
+  try {
+    deployments = await new GitHub(env.APP_REPOSITORY, { GITHUB_TOKEN: env.GITHUB_TOKEN }, fetchImpl).request<
+      Array<{ created_at: string; payload: { build?: number; platform?: string } }>
+    >("GET", "/deployments?environment=testflight-builds&per_page=100");
+  } catch (error) {
+    throw new ReleaseLookupError(String(error));
+  }
   const builds = (deployments ?? []).map(({ created_at: sent, payload }): Release => ({
     platform: payload.platform === "mac" ? "macos" : "ios",
     build: String(payload.build),
     sent,
   }));
   await env.STATE.put(RELEASES_KEY, JSON.stringify({ at: now(), builds }));
-  return builds;
+  return { builds, checked: true };
 }
 
 /** Opens the issue and remembers its number. A test's trouble is never kept: `openMissedIssues` would take it for a real one. */
@@ -81,19 +93,30 @@ export async function recordLaunch(env: LaunchWatchEnv, report: unknown, deps: D
   if (platform !== "ios" && platform !== "macos") return "ignored";
   if (typeof build !== "string" || !/^\d{1,9}$/.test(build)) return "ignored";
   if (typeof version !== "string" || !/^\d[\d.]{0,19}$/.test(version)) return "ignored";
+  if (outcome !== "opened" && outcome !== "crash_loop") return "ignored";
   const which = { platform, build } as const;
   const launches = (await readJson<Launches>(env, launchKey(which))) ?? {};
   if (outcome === "opened" ? launches.opened : test ? launches.testIssue : launches.issue) return "known";
   const known = (builds: Release[]) => builds.some((release) => release.platform === platform && release.build === build);
-  const builds = await releases(env, deps, (kept) => !known(kept));
-  if (!known(builds)) return "ignored";
+  let result;
+  try {
+    result = await releases(env, deps, (kept) => !known(kept));
+  } catch (error) {
+    if (!(error instanceof ReleaseLookupError)) throw error;
+    result = { builds: [], checked: false };
+  }
+  const { builds, checked } = result;
+  if (!known(builds)) {
+    if (checked || test || !env.GITHUB_TOKEN) return "ignored";
+    await env.STATE.put(pendingKey(which, outcome), JSON.stringify({ build, version, at: new Date(now()).toISOString() }), { expirationTtl: PENDING_TTL });
+    return "pending";
+  }
 
   const at = new Date(now()).toISOString();
   if (outcome === "opened") {
     await env.STATE.put(launchKey(which), JSON.stringify({ ...launches, opened: at }));
     return "opened";
   }
-  if (outcome !== "crash_loop") return "ignored";
   if (test) {
     // The newest build only, so that nobody can fill the issues with tests.
     if (builds.find((release) => release.platform === platform)?.build !== build) return "ignored";
@@ -107,18 +130,39 @@ export async function recordLaunch(env: LaunchWatchEnv, report: unknown, deps: D
   return "trouble";
 }
 
-/** Twice an hour: the issues GitHub didn't take when the report came. A build with trouble is on the kept list already, so GitHub isn't asked for a newer one. */
+/** Twice an hour: verify deferred reports and retry issues GitHub didn't take. */
 export async function openMissedIssues(env: LaunchWatchEnv, deps: Deps = {}) {
-  const builds = await releases(env, deps, () => false);
+  let builds: Release[];
+  try {
+    ({ builds } = await releases(env, deps, () => true, true));
+  } catch (error) {
+    if (!(error instanceof ReleaseLookupError)) throw error;
+    const kept = await readJson<{ builds: Release[] }>(env, RELEASES_KEY);
+    if (!kept) throw error;
+    builds = kept.builds;
+  }
   for (const release of builds) {
-    const launches = await readJson<Launches>(env, launchKey(release));
+    const launches = (await readJson<Launches>(env, launchKey(release))) ?? {};
+    let changed = false;
+    for (const outcome of ["opened", "crash_loop"] as const) {
+      const pending = await readJson<Pending>(env, pendingKey(release, outcome));
+      if (pending?.build !== release.build) continue;
+      if (outcome === "opened" && !launches.opened) {
+        launches.opened = pending.at;
+        changed = true;
+      } else if (outcome === "crash_loop" && !launches.trouble && !launches.issue) {
+        launches.trouble = { at: pending.at, version: pending.version };
+        changed = true;
+      }
+    }
+    if (changed) await env.STATE.put(launchKey(release), JSON.stringify(launches));
     if (launches?.trouble && !launches.issue) await openIssue(env, release, launches, launches.trouble, false, deps.fetchImpl ?? fetch);
   }
 }
 
 /** What is known of each build. "Not opened yet" is said out loud: no news isn't good news. */
 export async function launchesPage(env: LaunchWatchEnv, deps: Deps = {}) {
-  const builds = await releases(env, deps, () => true);
+  const { builds } = await releases(env, deps, () => true);
   const lines: string[] = [];
   for (const platform of ["ios", "macos"] as const) {
     lines.push(`Spoonjoy for ${NAMES[platform]}`);
