@@ -111,9 +111,12 @@ Signed-in navigation must use plain kitchen words and stable routes:
 - `My Recipes` -> `/my-recipes`
 - `Saved Recipes` -> `/saved-recipes`
 - `Cookbooks` -> `/cookbooks`
+- `Plan` -> `/plan`
 - `Shopping List` -> `/shopping-list`
 - `Chefs` -> `/chefs`
 - `Search` -> `/search`
+
+The desktop bar uses the phone's shorter labels, `Saved` for Saved Recipes and `Shopping` for Shopping List, so all its links fit a 1280 px laptop screen, even while recipes are cooking.
 
 `Recipes` (`/recipes`) is the broader index of every public recipe, not the signed-in cook's authored drawer; it stays reachable from the desktop navigation and, on a phone, from the Recipes switch's `Everyone`.
 
@@ -123,7 +126,7 @@ Saved Recipes are recipes saved through cookbooks owned by the signed-in cook. T
 
 Global search stays at `/search` with scopes for all, recipes, cookbooks, chefs, and shopping list. The personal drawer filters are local filters for the current drawer; they do not create a second search system.
 
-The phone tab bar is navigation only and the same on every page, the iOS 26 tab bar pattern the iPhone app uses too. Signed in it holds four equal tabs, `Kitchen`, `Recipes`, `Cookbooks` and `Shopping`, each an icon over a short label, with `Search` in its own circle beside them; signed out it holds `Home`, `Recipes` and `Log in`, with `Search`. The tab that owns the page is current: Kitchen owns account settings, chefs and profiles, and Recipes owns every recipe list and recipe page. Both surfaces are solid charcoal, so no page text shows through. Page actions (create, add, save, share, edit, cook) live on the page, never in the tab bar, so a tab never changes meaning between pages. On a phone the Recipes tab opens `My Recipes`, and a switch at the top of each recipe list moves between `Mine`, `Saved` and `Everyone`; the Kitchen page links to `Chefs` and account settings, and account settings holds `Log out`.
+The phone tab bar is navigation only and the same on every page, the iOS 26 tab bar pattern the iPhone app uses too. Signed in it holds five equal tabs, `Kitchen`, `Recipes`, `Cookbooks`, `Plan` and `Shopping`, each an icon over a short label, with `Search` in its own circle beside them; signed out it holds `Home`, `Recipes` and `Log in`, with `Search`. The tab that owns the page is current: Kitchen owns account settings, chefs and profiles, and Recipes owns every recipe list and recipe page. Both surfaces are solid charcoal, so no page text shows through. Page actions (create, add, save, share, edit, cook) live on the page, never in the tab bar, so a tab never changes meaning between pages. On a phone the Recipes tab opens `My Recipes`, and a switch at the top of each recipe list moves between `Mine`, `Saved` and `Everyone`; the Kitchen page links to `Chefs` and account settings, and account settings holds `Log out`.
 
 ### Recipe Detail
 
