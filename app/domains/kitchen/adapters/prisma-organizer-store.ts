@@ -7,7 +7,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { OrganizerStore } from "../application/organizers";
 import { parseOrganizerKind, type Organizer, type OrganizerKind, type OrganizerLink } from "../model/organizer";
 
-type OrganizerDb = Pick<PrismaClient, "organizer" | "recipeOrganizer" | "recipe">;
+type OrganizerDb = Pick<PrismaClient, "organizer" | "recipeOrganizer" | "recipe" | "$executeRaw">;
 
 const ORGANIZER_SELECT = { id: true, ownerId: true, kind: true, name: true, slug: true } as const;
 
@@ -71,6 +71,14 @@ export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
       await Promise.all(add.map((link) => unlessTaken(() => db.recipeOrganizer.create({ data: link, select: { recipeId: true } }))));
       await Promise.all(remove.map((link) => db.recipeOrganizer.deleteMany({ where: link })));
       if (deleteIds.length) await db.organizer.deleteMany({ where: { id: { in: deleteIds } } });
+    },
+    async replaceOnRecipe(recipeId, kind, wantedIds) {
+      await Promise.all(wantedIds.map((organizerId) =>
+        unlessTaken(() => db.recipeOrganizer.create({ data: { recipeId, organizerId }, select: { recipeId: true } }))));
+      await db.$executeRaw`DELETE FROM "RecipeOrganizer"
+        WHERE "recipeId" = ${recipeId}
+        AND "organizerId" IN (SELECT "id" FROM "Organizer" WHERE "kind" = ${kind})
+        AND "organizerId" NOT IN (SELECT "value" FROM json_each(${JSON.stringify(wantedIds)}))`;
     },
     async rename(from, { name, slug }) {
       let renamed = 0;
