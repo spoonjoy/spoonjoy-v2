@@ -185,6 +185,7 @@
     "@react-router/node": "7.18.5",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.2",
+    "app-services": "https://github.com/ourostack/app-services/releases/download/v0.6.0/app-services-0.6.0.tgz",
     "arctic": "^3.7.0",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
