@@ -100,6 +100,31 @@ export function toAnalyticsPageUrl(location: Pick<Location | URL, "origin" | "pa
   return `${location.origin}${location.pathname}`;
 }
 
+type PostHogEvent = { properties: Record<string, unknown>; $set?: Record<string, unknown>; $set_once?: Record<string, unknown> };
+
+const ADDRESS = /^https?:\/\//i;
+
+function withoutQueries(properties: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(properties).map(([name, value]) => [
+    name,
+    typeof value === "string" && ADDRESS.test(value) ? value.split(/[?#]/, 1)[0] : value,
+  ]));
+}
+
+/**
+ * PostHog's `before_send`. PostHog adds addresses of its own to every event, such as where the visit began, and a query
+ * can hold what a person typed into search. This cuts each address at its query or hash.
+ */
+export function stripAddressQueries<Event extends PostHogEvent>(event: Event | null): Event | null {
+  if (!event) return event;
+  const stripped = { ...event, properties: withoutQueries(event.properties) };
+  for (const key of ["$set", "$set_once"] as const) {
+    const person = event[key];
+    if (person) stripped[key] = withoutQueries(person);
+  }
+  return stripped;
+}
+
 export function responseStatusClass(status: number) {
   if (!Number.isFinite(status) || status <= 0) return "network";
   const hundreds = Math.floor(status / 100);
