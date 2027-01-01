@@ -187,7 +187,8 @@ function exceptionProps(type: string, message: string, stack: string | null): Re
 
 function errorToProps(error: unknown): Record<string, unknown> {
   if (error instanceof Error) {
-    return exceptionProps(error.name || Error.name, error.message, error.stack ?? null);
+    // A library can put anything in these two, and reporting a failure must not throw another.
+    return exceptionProps(error.name || Error.name, String(error.message), typeof error.stack === "string" ? error.stack : null);
   }
   // Non-Error throws (strings, plain objects). Stringify defensively.
   let message: string;

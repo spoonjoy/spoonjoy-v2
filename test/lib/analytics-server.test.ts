@@ -186,6 +186,21 @@ describe("buildCaptureExceptionPayload", () => {
     expect(performance.now() - startedAt).toBeLessThan(1000);
   });
 
+  it("reports an error whose message or stack isn't text", () => {
+    const propertiesFor = (fields: object) => buildCaptureExceptionPayload({
+      error: Object.assign(new Error("boom"), fields),
+      distinctId: "server",
+    }).properties;
+
+    expect(propertiesFor({ stack: [] })).toMatchObject({
+      $exception_stack_trace_raw: null,
+      $exception_list: [{ type: "Error", value: "boom" }],
+    });
+    expect(propertiesFor({ message: undefined, stack: "Error: undefined\n    at load (assets/a.js:1:2)" })).toMatchObject({
+      $exception_list: [{ value: "undefined", stacktrace: { frames: [{ function: "load" }] } }],
+    });
+  });
+
   it("gives Error tracking a thrown value that has no stack", () => {
     const listFor = (error: unknown) => buildCaptureExceptionPayload({ error, distinctId: "server" }).properties.$exception_list;
 
