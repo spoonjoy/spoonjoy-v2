@@ -137,26 +137,61 @@ const UNSAFE_PROPERTY_KEYS = new Set([
   "refreshtoken",
 ]);
 
+const STACK_FRAMES_KEPT = 50;
+const STACK_FRAME_RE = /^\s+at (?:(.+?) \()?(.+?)(?::(\d+):(\d+))?\)?$/;
+
+/**
+ * A V8 stack as PostHog's frames, which run from the entry point to the crash. A built file's hash changes with every
+ * deploy, so it is left out: PostHog would otherwise open a new issue for the same failure each time.
+ */
+function stackFrames(stack: string) {
+  return stack
+    .split("\n")
+    .flatMap((line) => {
+      const match = STACK_FRAME_RE.exec(line);
+      if (!match) return [];
+      const [, name, file, lineno, colno] = match;
+      return [{
+        platform: "custom",
+        lang: "javascript",
+        function: name ?? "<anonymous>",
+        filename: file.replace(/-[\w-]{8}(?=\.js$)/, ""),
+        ...(lineno ? { lineno: Number(lineno), colno: Number(colno) } : {}),
+        resolved: true,
+        in_app: lineno !== undefined && !file.includes("node_modules"),
+      }];
+    })
+    .slice(0, STACK_FRAMES_KEPT)
+    .reverse();
+}
+
+function exceptionProps(type: string, message: string, stack: string | null): Record<string, unknown> {
+  const frames = stackFrames(stack ?? "");
+  return {
+    $exception_type: type,
+    $exception_message: message,
+    $exception_stack_trace_raw: stack,
+    // PostHog's Error tracking reads only this. Without it, a failure is stored but never becomes an issue there.
+    $exception_list: [{
+      type,
+      value: message,
+      ...(frames.length ? { stacktrace: { type: "raw", frames } } : {}),
+    }],
+  };
+}
+
 function errorToProps(error: unknown): Record<string, unknown> {
   if (error instanceof Error) {
-    return {
-      $exception_type: error.name || Error.name,
-      $exception_message: error.message,
-      $exception_stack_trace_raw: error.stack ?? null,
-    };
+    return exceptionProps(error.name || Error.name, error.message, error.stack ?? null);
   }
   // Non-Error throws (strings, plain objects). Stringify defensively.
   let message: string;
   try {
-    message = typeof error === "string" ? error : JSON.stringify(error);
+    message = typeof error === "string" ? error : JSON.stringify(error) ?? String(error);
   } catch {
     message = String(error);
   }
-  return {
-    $exception_type: "NonError",
-    $exception_message: message,
-    $exception_stack_trace_raw: null,
-  };
+  return exceptionProps("NonError", message, null);
 }
 
 function assertServerEventName(event: string) {
