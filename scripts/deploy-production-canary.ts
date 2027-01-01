@@ -7,6 +7,7 @@ import { validateCspHeaderSet } from "./production-readiness";
 import {
   POSTHOG_CLIENT_BUILD_METADATA_PATH,
   bundledPostHogHostMatches,
+  bundledPostHogIsSettled,
   createPostHogBuildContract,
   createPostHogBuildMetadata,
   readPostHogClientBundleSources as readDefaultPostHogClientBundleSources,
@@ -581,6 +582,11 @@ async function validateProductionPostHogArtifacts(
   if (!bundledPostHogHostMatches(clientBundleSources, contract.postHogHost)) {
     throw new Error(
       `Generated client bundle does not contain exactly one PostHog host matching ${contract.postHogHost}.`,
+    );
+  }
+  if (!bundledPostHogIsSettled(clientBundleSources)) {
+    throw new Error(
+      "Generated client bundle has no PostHog project, so no browser report would arrive. Set the production environment variable VITE_POSTHOG_KEY, or VITE_POSTHOG_DISABLED=true to turn browser reports off.",
     );
   }
 }

@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { resolvePostHogConfig } from "../app/lib/analytics";
 import {
   resolvePostHogBuildHost,
   resolvePostHogCspOrigins,
@@ -86,6 +87,19 @@ export function bundledPostHogHostMatches(
 ): boolean {
   const hosts = extractBundledPostHogHosts(sources);
   return hosts.length === 1 && hosts[0] === expectedHost;
+}
+
+const BUNDLED_POSTHOG_SWITCH_PATTERN =
+  /(?:^|[,{])\s*"?(VITE_POSTHOG_KEY|VITE_POSTHOG_DISABLED)"?\s*:\s*("(?:\\.|[^"\\])*")/g;
+
+/** Whether the built client reports to PostHog, or was switched off on purpose. Without a key it is silently off. */
+export function bundledPostHogIsSettled(sources: readonly string[]): boolean {
+  const env: Record<string, string> = {};
+  for (const source of sources) {
+    for (const [, name, value] of source.matchAll(BUNDLED_POSTHOG_SWITCH_PATTERN)) env[name] = JSON.parse(value) as string;
+  }
+  const config = resolvePostHogConfig(env);
+  return config.enabled || config.reason === "disabled";
 }
 
 export async function readPostHogClientBundleSources(

@@ -216,7 +216,7 @@ function productionBuildMetadata(host = CUSTOM_POSTHOG_HOST) {
 }
 
 function productionBundleSources(host = CUSTOM_POSTHOG_HOST): readonly string[] {
-  return [`const spoonjoyEnv={VITE_POSTHOG_HOST:${JSON.stringify(host)}};`];
+  return [`const spoonjoyEnv={VITE_POSTHOG_HOST:${JSON.stringify(host)},VITE_POSTHOG_KEY:"ph_test"};`];
 }
 
 function postHogArtifactReaderDeps(host = CUSTOM_POSTHOG_HOST) {
@@ -3983,6 +3983,15 @@ describe("production canary release orchestration", () => {
         deps.readClientBundleSources.mockResolvedValueOnce([]);
       },
       /bundle/i,
+    ],
+    [
+      "a bundle whose browser reports would go nowhere",
+      (deps: ReturnType<typeof releaseDeps>) => {
+        deps.readClientBundleSources.mockResolvedValueOnce([
+          `const e={VITE_POSTHOG_DISABLED:"",VITE_POSTHOG_HOST:${JSON.stringify(CUSTOM_POSTHOG_HOST)},VITE_POSTHOG_KEY:""};`,
+        ]);
+      },
+      /no PostHog project/,
     ],
   ])("rejects %s before any migration or deploy action", async (_label, mutateDeps, message) => {
     const runCommand = successfulRunner();

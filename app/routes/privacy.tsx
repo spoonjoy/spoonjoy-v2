@@ -6,7 +6,7 @@ import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { claim } from "~/lib/ouro/claims";
 
-const LAST_UPDATED = "December 28, 2026";
+const LAST_UPDATED = "January 1, 2027";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
 export function meta({}: Route.MetaArgs) {
@@ -83,7 +83,7 @@ export default function Privacy() {
         <ul className="list-disc space-y-2 pl-6">
           <li>Cloudflare: application hosting, database, and photo storage.</li>
           <li>{claim("Microsoft Azure: delivering the emails Spoonjoy sends, such as password resets, household invites, and reports to our moderators, with the address each goes to.", { source: { file: "app/lib/transactional-email.server.ts" }, verify: [{ fileLine: "app/lib/transactional-email.server.ts", pattern: "SPOONJOY_AZURE_EMAIL_CONNECTION\\?: string;" }] })}</li>
-          <li>PostHog: product analytics and error monitoring, with on-page text masked by default.</li>
+          <li>PostHog: product analytics and error monitoring. Spoonjoy doesn’t record your screen, takes out what you typed into search, and tells PostHog not to keep your IP address.</li>
           <li>OpenAI: the text of a recipe page you import, the ingredient lines it reads into amounts and units, and the recipe details or photo used to make a recipe cover.</li>
           <li>Google Gemini: the same ingredient lines and cover requests when OpenAI is unavailable, and the photos of your cooks that Spoonjoy restyles into recipe covers.</li>
           <li>Apple, GitHub, and Google: only if you choose to sign in with them.</li>

@@ -162,7 +162,7 @@ Notes:
   - Microsoft [retires this service on September 30, 2028](https://learn.microsoft.com/en-us/azure/communication-services/acs-retirement-and-breaking-changes-guide) and may limit it sooner, so mail has to move before then (`BACKLOG.md`). An `EMAIL` `send_email` binding takes over from it once `spoonjoy.app` is a zone in production's Cloudflare account.
 - `TWILIO_ACCOUNT`, `TWILIO_KEY`, `TWILIO_SECRET` and `TWILIO_FROM` send the one text that phone numbers on the Android list get ([below](#when-the-android-app-is-out)). None is set yet.
 - `POSTHOG_KEY` is optional. When set, it enables server lifecycle telemetry for API v1, legacy API, MCP, OAuth, and Worker error capture. Leave it unset, or set `POSTHOG_DISABLED=true`, to keep server telemetry off.
-- Client analytics is built into the Vite bundle only when `VITE_POSTHOG_KEY` is present during `pnpm run build`. Use `VITE_POSTHOG_HOST` for the ingestion host and `VITE_POSTHOG_DISABLED=true` for an explicit client kill switch. These `VITE_` values are public build-time configuration, not secrets.
+- Client analytics is built into the Vite bundle only when `VITE_POSTHOG_KEY` is present during `pnpm run build`. Use `VITE_POSTHOG_HOST` for the ingestion host and `VITE_POSTHOG_DISABLED=true` for an explicit client kill switch. These `VITE_` values are public build-time configuration, not secrets. Production Deploy takes the key and the kill switch from the GitHub `production` environment variables of the same names, and stops before changing anything when it has neither.
 - Optional ingredient parsing runtime knobs are `INGREDIENT_PARSE_PROVIDER`, `INGREDIENT_PARSE_MODEL`, `INGREDIENT_PARSE_TIMEOUT_MS`, and `INGREDIENT_PARSE_MAX_RETRIES`. The safe default is OpenAI with `gpt-4o-mini`, an 8000ms timeout, and 1 retry.
 - Optional recipe-image provider runtime knobs are `IMAGE_PROVIDER_PRIMARY`, `IMAGE_PROVIDER_FALLBACKS`, `GEMINI_IMAGE_MODEL`, and `GEMINI_IMAGE_TIMEOUT_MS`. The safe default is configured providers in `openai,gemini` order with a 30000ms Gemini request timeout; set `IMAGE_PROVIDER_PRIMARY=gemini`, `IMAGE_PROVIDER_FALLBACKS=openai`, and `GEMINI_IMAGE_MODEL=gemini-3.1-flash-image` to route image stylization through Gemini first.
 
@@ -267,7 +267,7 @@ Configure image-generation email alerts in PostHog, not in Spoonjoy code. Recomm
 - `spoonjoy.image_generation.provider_fallback` where `provider`, `model`, `errorCode`, `fallbackProvider`, or `fallbackModel` match recovered provider failures that should still alert
 - `spoonjoy.image_generation.skipped` where `reason` is `missing_image_provider_config`, `missing_runner`, or `quota_exhausted` (not `test_account`: a live test's covers are skipped on purpose)
 
-To enable client analytics in the production bundle, provide these public build-time values to the deploy environment without committing the key:
+Production Deploy reads `VITE_POSTHOG_KEY` and `VITE_POSTHOG_DISABLED` from the GitHub `production` environment variables and the host from `wrangler.json`. To enable client analytics in a bundle you build yourself, provide these public values without committing the key:
 
 ```bash
 VITE_POSTHOG_KEY=...

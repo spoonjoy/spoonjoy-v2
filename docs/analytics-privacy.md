@@ -53,7 +53,7 @@ Current analytics events are intentionally limited to controlled product, API, O
 | Native diagnostics | `spoonjoy.native.crash`, `spoonjoy.native.hang`, `spoonjoy.native.launch_completed` | MetricKit summaries: app version, build, OS, device model, exception type/code, signal, termination reason, hang length, and unsymbolicated frames (binary name, UUID, offset). Account id when signed in, else the install id. |
 | Recipe image generation | `spoonjoy.image_generation.skipped`, `spoonjoy.image_generation.provider_fallback`, `$exception` with `feature: "recipe_image_generation"` | User id, recipe id, cover id, operation (`placeholder_generate` or `cover_stylize`), source type (`ai-placeholder`, `chef-upload`, or `spoon`), quota kind, provider, model, controlled skip reason, normalized provider error status/code/type/request id, retryability, fallback metadata, and primary-provider metadata when fallback was attempted. |
 
-PostHog adds its own details to every event from the browser: the address of the page (which can include a recipe id), the referring address and the address where the visit began, each cut at its query or hash by `stripAddressQueries` in `app/lib/analytics.ts`, because a query can hold a typed search. Campaign tags and, when a search engine passes them on, the words searched there go as separate values. Flag requests, session replays and recorded clicks still carry whole addresses ([#1903](https://github.com/spoonjoy/spoonjoy-v2/issues/1903)). PostHog also adds the internal user id once someone has signed in on that browser, which stays after they sign out, or a random visitor id before that.
+PostHog adds its own details to every event from the browser: the address of the page (which can include a recipe id), the referring address, the address where the visit began, and campaign tags. `makeEventPrivate` in `app/lib/analytics.ts` cuts every address at its query or hash, also inside error messages, because a query can hold a typed search. It drops the words searched on a search engine and the page's title, and keeps PostHog from storing the visitor's IP address or looking up where they are. PostHog also adds the internal user id once someone has signed in on that browser, which stays after they sign out, or a random visitor id before that.
 
 ## Account Activity
 
@@ -81,11 +81,6 @@ Server-side capture never includes request bodies, response bodies, cookies, hea
 
 PostHog email notifications should be configured inside PostHog, for example by alerting on `$exception` where `feature = recipe_image_generation` and filtering by `provider`, `errorCode`, `requestId`, or `fallbackAttempted`; on `spoonjoy.image_generation.provider_fallback` where `provider`, `errorCode`, `fallbackProvider`, or `fallbackModel` indicates a recovered provider outage; and optionally on `spoonjoy.image_generation.skipped` where `reason` is `missing_image_provider_config`, `missing_runner`, or `quota_exhausted`. Spoonjoy does not implement a separate email notification service for image generation failures.
 
-## Session Recording
+## What Stays Off
 
-When analytics is enabled, PostHog session recording is configured to mask all text and all form inputs:
-
-- `maskTextSelector: "*"`
-- `maskAllInputs: true`
-
-This is a defense-in-depth measure, not permission to send sensitive content in explicit event payloads. Event payloads should still use ids, counts, booleans, and controlled enum-like values.
+`postHogClientOptions` in `app/lib/analytics.ts` turns off PostHog's session replay, recorded clicks, heatmaps, page timings, surveys and feature-flag requests. They record what is on the page, or send whole addresses without passing through `makeEventPrivate`. Before turning one on, show with the real `posthog-js` that it sends no typed words.
