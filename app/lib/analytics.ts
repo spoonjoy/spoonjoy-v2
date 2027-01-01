@@ -113,7 +113,7 @@ function withoutQueries(properties: Record<string, unknown>) {
 
 /**
  * PostHog's `before_send`. PostHog adds addresses of its own to every event, such as where the visit began, and a query
- * can hold what a person typed into search. This cuts each address at its query or hash.
+ * can hold what a person typed into search. This cuts each top-level address at its query or hash.
  */
 export function stripAddressQueries<Event extends PostHogEvent>(event: Event | null): Event | null {
   if (!event) return event;
