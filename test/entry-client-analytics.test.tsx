@@ -7,10 +7,9 @@ type PostHogInitOptions = {
   capture_pageview?: boolean;
   capture_pageleave?: boolean;
   capture_exceptions?: boolean;
-  session_recording?: {
-    maskTextSelector?: string;
-    maskAllInputs?: boolean;
-  };
+  disable_session_recording?: boolean;
+  advanced_disable_flags?: boolean;
+  autocapture?: boolean;
 };
 
 async function importEntryClientWithEnv(env: Record<string, string>) {
@@ -98,10 +97,9 @@ describe("client PostHog bootstrap", () => {
       capture_pageview: false,
       capture_pageleave: true,
       capture_exceptions: true,
-      session_recording: {
-        maskTextSelector: "*",
-        maskAllInputs: true,
-      },
+      disable_session_recording: true,
+      advanced_disable_flags: true,
+      autocapture: false,
     });
     expect(result.hydrateRoot).toHaveBeenCalledWith(document, expect.anything());
   });

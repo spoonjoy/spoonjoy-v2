@@ -7,7 +7,8 @@ import {
   resolvePostHogConfig,
   responseStatusClass,
   safeClientTelemetryProperties,
-  stripAddressQueries,
+  makeEventPrivate,
+  postHogClientOptions,
   toAnalyticsPageUrl,
 } from "~/lib/analytics";
 
@@ -223,37 +224,59 @@ describe("safe client telemetry", () => {
   });
 });
 
-describe("the addresses PostHog adds by itself", () => {
-  afterEach(() => window.history.replaceState(null, "", "/"));
+describe("what PostHog adds to an event by itself", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
-  it("leave without the search a visit began with or the page's query and hash", async () => {
+  it("leaves without typed words, the page's title or the visitor's IP address, and nothing goes around that", async () => {
     const { PostHog } = await import("posthog-js");
     const sent: unknown[] = [];
+    const request = vi.fn(async (..._args: unknown[]) => new Response("{}"));
+    vi.stubGlobal("fetch", request);
+    vi.spyOn(document, "referrer", "get").mockReturnValue("https://duckduckgo.com/?q=aunties+stew");
     window.history.replaceState(null, "", "/search?q=grandmas+soup");
+    document.title = "Secret stew";
     const client = new PostHog().init("ph_test", {
-      before_send: [stripAddressQueries, (event) => { sent.push(event); return null; }],
-      autocapture: false, capture_pageview: false, capture_pageleave: false, disable_session_recording: true,
-      advanced_disable_decide: true, disable_external_dependency_loading: true, person_profiles: "always", opt_out_useragent_filter: true,
+      ...postHogClientOptions("https://us.i.posthog.com"),
+      before_send: [makeEventPrivate, (event) => { sent.push(event); return null; }],
+      disable_external_dependency_loading: true, person_profiles: "always", opt_out_useragent_filter: true,
     }, "address-test");
-    client.capture("first");
+    client.capture("$pageview");
     window.history.replaceState(null, "", "/recipes/r1/edit?imported=1#steps");
+    client.captureException(new Error(`No route matches "/search?q=grandmas+soup" from ${window.location.href}`));
     client.capture("spoonjoy.action", { action: "recipe-save" });
+    client.identify("cook-1");
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(sent).toHaveLength(2);
-    expect(JSON.stringify(sent)).not.toMatch(/grandmas|imported|#steps/);
-    expect(sent[1]).toMatchObject({
+    expect(sent).toHaveLength(4);
+    expect(JSON.stringify(sent)).not.toMatch(/grandmas|aunties|stew|imported|#steps/);
+    expect(JSON.stringify(sent[1])).toContain("No route matches");
+    expect(sent[2]).toMatchObject({
       properties: {
         action: "recipe-save",
         $current_url: `${window.location.origin}/recipes/r1/edit`,
         $session_entry_url: `${window.location.origin}/search`,
+        $ip: "0.0.0.0",
+        $geoip_disable: true,
       },
     });
+    expect(request.mock.calls.map(([address]) => String(address))).toEqual([]);
   });
 
-  it("are cut in what is kept about the person too, and a dropped event stays dropped", () => {
-    expect(stripAddressQueries({ properties: { page: 1 }, $set: { seen: "https://a.example/b#c" }, $set_once: { $initial_current_url: "https://a.example/search?q=soup", note: "why?" } })).toEqual({
-      properties: { page: 1 }, $set: { seen: "https://a.example/b" }, $set_once: { $initial_current_url: "https://a.example/search", note: "why?" },
+  it("is cut at any depth and in what is kept about the person, and a dropped event stays dropped", () => {
+    const at = new Date(0);
+    expect(makeEventPrivate({
+      properties: { page: 1, at, list: [{ file: "at load (https://a.example/b.js?v=soup:1:2)", none: null }], ph_keyword: "soup" },
+      $set: { seen: "https://a.example/b#c" },
+      $set_once: { $initial_current_url: "https://a.example/search?q=soup", $initial_ph_keyword: "soup", note: "why? #1" },
+    })).toEqual({
+      properties: { page: 1, at, list: [{ file: "at load (https://a.example/b.js", none: null }], $ip: "0.0.0.0", $geoip_disable: true },
+      $set: { seen: "https://a.example/b" },
+      $set_once: { $initial_current_url: "https://a.example/search", note: "why? #1" },
     });
-    expect(stripAddressQueries(null)).toBeNull();
+    expect(makeEventPrivate(null)).toBeNull();
   });
 });

@@ -202,6 +202,9 @@ jobs:
           SPOONJOY_RELEASE_SHA: ${{ env.SOURCE_SHA }}
           SPOONJOY_MCP_CANARY_BASE_URL: https://spoonjoy.app
           SPOONJOY_CSP_REPORT_ONLY_BREAK_GLASS: ${{ env.SPOONJOY_CSP_REPORT_ONLY_BREAK_GLASS }}
+          # Public, write-only, and built into the browser's bundle. Without it browsers report nothing.
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_DISABLED: ${{ vars.VITE_POSTHOG_DISABLED }}
         run: node scripts/workflow-security.mjs run-production-deploy
 
       - name: Record release source

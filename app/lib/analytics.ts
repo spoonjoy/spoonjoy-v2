@@ -103,26 +103,65 @@ export function toAnalyticsPageUrl(location: Pick<Location | URL, "origin" | "pa
 type PostHogEvent = { properties: Record<string, unknown>; $set?: Record<string, unknown>; $set_once?: Record<string, unknown> };
 
 const ADDRESS = /^https?:\/\//i;
+// The words a search engine passed on, as PostHog keeps them for the event, the visit and the person; and the page's
+// title, which can be a recipe's.
+const TYPED_WORDS = /^(?:(?:\$session_entry_|\$initial_)?ph_keyword|title)$/;
 
-function withoutQueries(properties: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(properties).map(([name, value]) => [
-    name,
-    typeof value === "string" && ADDRESS.test(value) ? value.split(/[?#]/, 1)[0] : value,
-  ]));
+function withoutQuery(text: string) {
+  if (ADDRESS.test(text)) return text.split(/[?#]/, 1)[0];
+  return text.replace(/[^\s"'<>]+/g, (word) => word.replace(/^([^?#]*\/[^?#]*)[?#].*$/, "$1"));
+}
+
+function withoutTypedWords(value: unknown): unknown {
+  if (typeof value === "string") return withoutQuery(value);
+  if (Array.isArray(value)) return value.map(withoutTypedWords);
+  if (value && Object.getPrototypeOf(value) === Object.prototype) return privateProperties(value as Record<string, unknown>);
+  return value;
+}
+
+function privateProperties(properties: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(properties)
+    .filter(([name]) => !TYPED_WORDS.test(name))
+    .map(([name, value]) => [name, withoutTypedWords(value)]));
 }
 
 /**
- * PostHog's `before_send`. PostHog adds addresses of its own to every event, such as where the visit began, and a query
- * can hold what a person typed into search. This cuts each top-level address at its query or hash.
+ * PostHog's `before_send`. PostHog adds details of its own to every event, such as where the visit began, and a query
+ * can hold what a person typed into search. This cuts every address at its query or hash, also inside error messages,
+ * drops searched words and page titles, and keeps PostHog from storing the visitor's IP address or place.
  */
-export function stripAddressQueries<Event extends PostHogEvent>(event: Event | null): Event | null {
+export function makeEventPrivate<Event extends PostHogEvent>(event: Event | null): Event | null {
   if (!event) return event;
-  const stripped = { ...event, properties: withoutQueries(event.properties) };
+  const safe = {
+    ...event,
+    properties: { ...privateProperties(event.properties), $ip: "0.0.0.0", $geoip_disable: true },
+  };
   for (const key of ["$set", "$set_once"] as const) {
     const person = event[key];
-    if (person) stripped[key] = withoutQueries(person);
+    if (person) safe[key] = privateProperties(person);
   }
-  return stripped;
+  return safe;
+}
+
+/**
+ * How the browser's PostHog runs. Everything that reports outside `before_send`, or that records what is on the page,
+ * is off: flag requests, session replay, clicks, heatmaps and page timings.
+ */
+export function postHogClientOptions(host: string) {
+  return {
+    api_host: host,
+    before_send: makeEventPrivate,
+    capture_pageview: false, // app/root.tsx sends these as the route changes
+    capture_pageleave: true,
+    capture_exceptions: true,
+    advanced_disable_flags: true,
+    disable_session_recording: true,
+    disable_surveys: true,
+    autocapture: false,
+    capture_dead_clicks: false,
+    capture_heatmaps: false,
+    capture_performance: false,
+  } as const;
 }
 
 export function responseStatusClass(status: number) {

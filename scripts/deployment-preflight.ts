@@ -1084,6 +1084,8 @@ const PRODUCTION_DEPLOY_STEPS: readonly Record<string, unknown>[] = [
       SPOONJOY_RELEASE_SHA: "${{ env.SOURCE_SHA }}",
       SPOONJOY_MCP_CANARY_BASE_URL: "https://spoonjoy.app",
       SPOONJOY_CSP_REPORT_ONLY_BREAK_GLASS: "${{ env.SPOONJOY_CSP_REPORT_ONLY_BREAK_GLASS }}",
+      VITE_POSTHOG_KEY: "${{ vars.VITE_POSTHOG_KEY }}",
+      VITE_POSTHOG_DISABLED: "${{ vars.VITE_POSTHOG_DISABLED }}",
     },
     run: PRODUCTION_DEPLOY_COMMAND,
   },
