@@ -6,7 +6,7 @@ import {
   oauthTokenTelemetryFor,
   type OAuthTokenTelemetryMetadata,
 } from "~/lib/oauth-routes.server";
-import { checkAppProof, type AppProof } from "~/lib/app-attest.server";
+import { appProofReason, checkAppProof, type AppProof } from "~/lib/app-attest.server";
 import { spoonjoyAppAttestId, withAppProofAnswer } from "~/lib/app-proof.server";
 import { enforceRateLimit, rateLimitedResponse, type RateLimitScope } from "~/lib/rate-limit.server";
 import {
@@ -53,6 +53,7 @@ function observeOAuthTokenResponse(
       refresh_refusal: telemetry.refusal,
       // Only for a sign-in that ends in the app. Every other client would only ever be "missing".
       app_proof: telemetry.fromApp ? input.appProof : undefined,
+      app_proof_reason: telemetry.fromApp ? appProofReason(args.request) : undefined,
       request_bytes: requestContentBytes(args.request),
       origin_host: safeHeaderHost(args.request.headers.get("Origin")),
       referrer_host: safeHeaderHost(args.request.headers.get("Referer")),

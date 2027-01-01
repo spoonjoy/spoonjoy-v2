@@ -242,6 +242,7 @@ import { buildSourceSha, deploymentMetadataFromEnv } from "~/lib/build-info.serv
 import { nativeConfigData } from "~/lib/native-kill-switches.server";
 import {
   APP_ATTEST_CHALLENGE_MS,
+  appProofReason,
   checkAppProof,
   createAppAttestChallenge,
   keepAppAttestKey,
@@ -8278,7 +8279,7 @@ function nativeSignInSinks(args: ApiV1RouteArgs, proof: Promise<AppProof>): { ca
   const schedule = (task: Promise<void>) => waitUntil?.(task);
   return {
     capture: (event, distinctId, properties) => schedule(proof.then((app_proof) => (
-      captureEvent(config, { event, distinctId, properties: { ...properties, app_proof } })
+      captureEvent(config, { event, distinctId, properties: { ...properties, app_proof, app_proof_reason: appProofReason(args.request) } })
     ))),
     identify: (distinctId, anonDistinctId) => schedule(captureIdentify(config, { distinctId, anonDistinctId })),
   };
