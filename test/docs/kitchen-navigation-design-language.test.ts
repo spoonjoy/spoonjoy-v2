@@ -37,4 +37,34 @@ describe("kitchen navigation design language", () => {
     expect(designLanguage).not.toContain("On the Counter");
     expect(designLanguage).not.toContain("Pantry drawer");
   });
+
+  // The Apple app copies this list and checks its own navigation names against it, so it follows the links people see.
+  it("lists every place the signed-in desktop bar and phone tab bar link to", () => {
+    const designLanguage = readProjectFile("docs/design-language.md");
+    const section = designLanguage.split("### Main Kitchen Navigation")[1]?.split(/\n### /)[0] ?? "";
+    const documented = new Map(
+      [...section.matchAll(/^- `([^`]+)` -> `(\/[^`]*)`/gm)].map(([, name, route]): [string, string] => [route, name]),
+    );
+    const links = (path: string, list: string) => {
+      const source = readProjectFile(path);
+      const items = source.slice(source.indexOf(`const ${list}`)).split("];")[0];
+      return [...items.matchAll(/\{ label: "([^"]+)", href: "([^"]+)"/g)].map(([, label, href]) => ({ label, href }));
+    };
+    const bar = links("app/components/navigation/app-navbar.tsx", "signedInLinks");
+    const tabs = links("app/components/navigation/mobile-nav.tsx", "signedInTabs");
+    expect(bar.length).toBeGreaterThan(0);
+    expect(tabs.length).toBeGreaterThan(0);
+
+    for (const { label, href } of bar) {
+      const name = documented.get(href);
+      expect(name, `the desktop bar links to ${href}, which Main Kitchen Navigation doesn't list`).toBeDefined();
+      if (name !== label) {
+        expect(section, `the desktop bar calls ${name} ${label} without saying so`).toContain(`\`${label}\` for ${name}`);
+      }
+    }
+
+    const names = tabs.map(({ label }) => `\`${label}\``);
+    const count = ["no", "one", "two", "three", "four", "five", "six", "seven"][names.length];
+    expect(section).toContain(`Signed in it holds ${count} equal tabs, ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]},`);
+  });
 });
