@@ -22,6 +22,23 @@ export const APP_PROOF_HEADER = "X-App-Proof";
 /** Why the app says it has no proof: a device that can't make one, Apple or us not answering, Apple or us saying no, or taking too long. */
 const NO_PROOF = ["unsupported", "unavailable", "failed", "late"] as const;
 
+/** Where the app got to, and what stopped it. A newer app says so after the word, such as `failed attest_invalid_key` or `late attest`. */
+const STEPS = ["challenge", "make", "attest", "keep", "sign"];
+const CAUSES = ["unknown_system_failure", "feature_unsupported", "invalid_input", "invalid_key", "server_unavailable", "unreachable", "refused", "other"];
+const REASONS = new Set(STEPS.flatMap((step) => [step, ...CAUSES.map((cause) => `${step}_${cause}`)]));
+
+function withoutProof(header: string | null): { said?: (typeof NO_PROOF)[number]; why?: string } {
+  const [word, ...rest] = (header ?? "").split(" ");
+  const said = NO_PROOF.find((one) => one === word);
+  if (!said || !rest.length) return { said };
+  const why = rest.join(" ");
+  // A newer app may know a reason we don't. Never count its own words: a script can send any.
+  return { said, why: REASONS.has(why) ? why : "other" };
+}
+
+/** Where an app with no proof says it got to, and what stopped it. Undefined when it doesn't say. */
+export const appProofReason = (request: Request): string | undefined => withoutProof(request.headers.get(APP_PROOF_HEADER)).why;
+
 /**
  * `missing` is no header: an older build, or a script. `unknown` is a key we don't have, so the app should make
  * another. `error` is a fault of ours. `off` is a server that wasn't told which app is ours.
@@ -133,7 +150,7 @@ export async function checkAppProof(
 ): Promise<AppProof> {
   const header = request.headers.get(APP_PROOF_HEADER);
   if (!header) return "missing";
-  const said = NO_PROOF.find((why) => why === header);
+  const { said } = withoutProof(header);
   if (said) return said;
   if (!app) return "off";
   let timer: ReturnType<typeof setTimeout> | undefined;
