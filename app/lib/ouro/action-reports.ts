@@ -130,6 +130,22 @@ function begin(name: string, saw: ActionTry): (outcome: ActionOutcome) => void {
 /** What `reportAction` returns: a promise for a function that returns one, or else the function's own result. */
 type Reported<Result> = Result extends PromiseLike<infer Value> ? Promise<Value> : Result;
 
+/**
+ * How a result is reported, or null for an Ouro Action that is still waiting or was a dry run. Only the `ax` field marks an Ouro
+ * Action's outcome: an app's own answer can have a `state` too.
+ * @claim "Only the `ax` field marks" registry/ouro/lib/ouro/action-reports.test.ts verify:testExists(registry/ouro/lib/ouro/action-reports.test.ts::action reports > takes only an Ouro Action's outcome for one, not an app's own answer with a state)
+ */
+function outcomeOf(result: unknown): ActionOutcome | null {
+  const { ax, state, ok } = (result ?? {}) as { ax?: unknown; state?: unknown; ok?: unknown };
+  if (typeof ax === "string" && ax.startsWith("outcome/")) {
+    if (state === "queued" || state === "planned" || state === "needs-human") return null;
+    // Other kits' outcomes, which a web app can be sent, also say that the person or the app stopped it.
+    if (state === "cancelled" || state === "declined") return "cancelled";
+    return state === "done" ? "worked" : "failed";
+  }
+  return result === false || ok === false ? "failed" : "worked";
+}
+
 const isPromise = (value: unknown): value is PromiseLike<unknown> => typeof (value as PromiseLike<unknown> | null | undefined)?.then === "function";
 
 /**
@@ -142,6 +158,10 @@ const isPromise = (value: unknown): value is PromiseLike<unknown> => typeof (val
  * `AbortError` is `cancelled`, so stop a slow request with `AbortSignal.timeout()`, which fails it
  * instead. When your result says it another way, pass `worked`.
  *
+ * An Ouro Action's outcome is read by its state: `done` worked; `failed`, `refused` and `uncertain`
+ * failed; `queued` and `needs-human` send no report, because they are still waiting, and nor does
+ * `planned`, a dry run.
+ *
  * Call it once the action really starts, after any check that turns a second press away. Name
  * only the few actions you want to know about. Use `startActionReport` instead when the result arrives
  * somewhere else in your code.
@@ -151,6 +171,7 @@ const isPromise = (value: unknown): value is PromiseLike<unknown> => typeof (val
  * @claim "It returns your function's result and" registry/ouro/lib/ouro/action-reports.test.ts verify:testExists(registry/ouro/lib/ouro/action-reports.test.ts::action reports > hands back the function's own result and error)
  * @claim "It worked when your function returns" registry/ouro/lib/ouro/action-reports.test.ts verify:testExists(registry/ouro/lib/ouro/action-reports.test.ts::action reports > says how an action ended: %s)
  * @claim "It failed when that throws or" registry/ouro/lib/ouro/action-reports.test.ts verify:testExists(registry/ouro/lib/ouro/action-reports.test.ts::action reports > says how an action ended: %s)
+ * @claim "An Ouro Action's outcome is read" registry/ouro/lib/ouro/action-reports.test.ts verify:testExists(registry/ouro/lib/ouro/action-reports.test.ts::action reports > reads an Ouro Action's outcome by its state: %s)
  * @group App setup
  */
 function reportAction<const Name extends string, Result>(
@@ -160,11 +181,15 @@ function reportAction<const Name extends string, Result>(
 ): Reported<Result> {
   const finish = begin(name, options);
   const ended = (result: unknown) => {
-    let worked = result !== false && (result as { ok?: unknown } | null | undefined)?.ok !== false;
+    if (!options.worked) {
+      const outcome = outcomeOf(result);
+      if (outcome) finish(outcome);
+      return;
+    }
+    let worked = false;
     try {
-      if (options.worked) worked = options.worked(result as Awaited<Result>);
+      worked = options.worked(result as Awaited<Result>);
     } catch {
-      worked = false;
       /* istanbul ignore else @preserve -- the else path exists only in production bundles; scripts/dev-strip.test.mjs covers it */
       // Stryker disable next-line ConditionalExpression: tests run in development, where the condition is true anyway; its false branch only strips the message.
       if (process.env.NODE_ENV !== "production") {

@@ -6,7 +6,7 @@ Find the job below, then print the pages it names from this folder, three or fou
 
 Each page has the import, an example, every prop with its type, and when to use another part. It is generated from the source beside it and installed with it, so the two match and you don't need to read both. Only a copy this app has edited can differ.
 
-A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1504`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1504`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
+A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1510`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1510`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
 
 ## Actions
 
@@ -219,6 +219,7 @@ A page that isn't here is a part this app hasn't added. Add it by its page's nam
 ## App setup
 
 - ../../lib/ouro/use-counts.usage.md: Counts, from real use, the moments a person got stuck, so an agent has evidence from people's use
+- ../../lib/ouro/early-input.usage.md: Builds an inline script that keeps early input until its original control hydrates
 - ../../lib/ouro/fragment-focus-script.usage.md: The inline script that keeps a person's focus where it is on a page whose address names a place on it
 - inspector/inspector.usage.md: X-ray for a page built with Ouro HX
 - ../../lib/ouro/measure-interaction.usage.md: Runs `fn` in an event handler and names the interaction it belongs to, so the reports `onInteraction` sends carry `name`

@@ -233,6 +233,9 @@ function unrendered(node: ComposedNode, renderers: Readonly<Record<string, Compo
   return [...found];
 }
 
+/** In a column, buttons and badges keep their own width and the rest fills it, as core's Stack says. */
+const COLUMN_CLASS = "[:where(&>[data-slot=badge],&>[data-slot=button])]:w-fit";
+
 function renderNode(node: ComposedNode, ctx: Context, key: string): ReactNode {
   const p = node.props;
   const kids = () => node.children.map((child, i) => renderNode(child, ctx, `${key}.${i}`));
@@ -243,7 +246,7 @@ function renderNode(node: ComposedNode, ctx: Context, key: string): ReactNode {
       return (
         // Stryker disable next-line StringLiteral: the media slot holds one element, so its key matches no sibling's.
         <Card key={key} media={media ? image(media, "media") : undefined}>
-          <Stack gap="md">{(media ? rest : node.children).map((child, i) => renderNode(child, ctx, `${key}.${i}`))}</Stack>
+          <Stack gap="md" className={COLUMN_CLASS}>{(media ? rest : node.children).map((child, i) => renderNode(child, ctx, `${key}.${i}`))}</Stack>
         </Card>
       );
     }
@@ -253,7 +256,7 @@ function renderNode(node: ComposedNode, ctx: Context, key: string): ReactNode {
           {kids()}
         </Row>
       ) : (
-        <Stack key={key} gap={GAPS[text(p.gap)]}>
+        <Stack key={key} gap={GAPS[text(p.gap)]} className={COLUMN_CLASS}>
           {kids()}
         </Stack>
       );

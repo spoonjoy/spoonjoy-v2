@@ -3507,15 +3507,15 @@
     "roadmap": {
       "default": [
         {
-          "identity": "link \"Add your plan to a calendar\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Add your plan to a calendar\" [link/root] in group \"Your meal plan in your calendar\"",
           "count": 1
         },
         {
-          "identity": "link \"Bring in a recipe\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Bring in a recipe\" [link/root] in group \"Bring in a recipe from text or a photo\"",
           "count": 1
         },
         {
-          "identity": "link \"Browse recipes\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Browse recipes\" [link/root] in group \"Change a friend's recipe\"",
           "count": 1
         },
         {
@@ -3523,19 +3523,19 @@
           "count": 1
         },
         {
-          "identity": "link \"Connect an assistant\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Connect an assistant\" [link/root] in group \"Cook with your AI assistant\"",
           "count": 1
         },
         {
-          "identity": "link \"Find a recipe to cook\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Find a recipe to cook\" [link/root] in group \"Ingredient swaps\"",
           "count": 1
         },
         {
-          "identity": "link \"Get it on the App Store\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Get it on the App Store\" [link/root] in group \"Spoonjoy for iPhone and iPad\"",
           "count": 1
         },
         {
-          "identity": "link \"How to export\" [link/root] in region \"Shipped\"",
+          "identity": "link \"How to export\" [link/root] in group \"Take your kitchen with you\"",
           "count": 1
         },
         {
@@ -3543,7 +3543,7 @@
           "count": 1
         },
         {
-          "identity": "link \"Make a smart cookbook\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Make a smart cookbook\" [link/root] in group \"Smart cookbooks\"",
           "count": 1
         },
         {
@@ -3551,15 +3551,15 @@
           "count": 1
         },
         {
-          "identity": "link \"Plan your week\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Plan your week\" [link/root] in group \"Meal planner\"",
           "count": 1
         },
         {
-          "identity": "link \"Search recipes\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Search recipes\" [link/root] in group \"Find recipes and chefs\"",
           "count": 1
         },
         {
-          "identity": "link \"Set up your server\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Set up your server\" [link/root] in group \"Run Spoonjoy on your own server\"",
           "count": 1
         },
         {
@@ -3571,11 +3571,11 @@
           "count": 1
         },
         {
-          "identity": "link \"Sort your recipes\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Sort your recipes\" [link/root] in group \"Tags, categories and tools\"",
           "count": 1
         },
         {
-          "identity": "link \"Start a household\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Start a household\" [link/root] in group \"Households\"",
           "count": 1
         },
         {
@@ -3583,11 +3583,11 @@
           "count": 1
         },
         {
-          "identity": "link \"Switch a recipe's units\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Switch a recipe's units\" [link/root] in group \"Unit conversion\"",
           "count": 1
         },
         {
-          "identity": "link \"Try it in the Test Kitchen\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Try it in the Test Kitchen\" [link/root] in group \"Cook one step at a time\"",
           "count": 1
         },
         {
@@ -4209,11 +4209,11 @@
           "count": 1
         },
         {
-          "identity": "button \"Remove chicken stock\" [button/root] in main",
+          "identity": "button \"Remove chicken stock\" [button/root] in group \"chicken stock\"",
           "count": 1
         },
         {
-          "identity": "button \"Remove jasmine rice\" [button/root] in main",
+          "identity": "button \"Remove jasmine rice\" [button/root] in group \"jasmine rice\"",
           "count": 1
         },
         {
@@ -4255,11 +4255,11 @@
           "count": 1
         },
         {
-          "identity": "button \"Remove chicken stock\" [button/root] in main",
+          "identity": "button \"Remove chicken stock\" [button/root] in group \"chicken stock\"",
           "count": 1
         },
         {
-          "identity": "button \"Remove jasmine rice\" [button/root] in main",
+          "identity": "button \"Remove jasmine rice\" [button/root] in group \"jasmine rice\"",
           "count": 1
         },
         {
@@ -8331,15 +8331,15 @@
     "roadmap": {
       "default": [
         {
-          "identity": "link \"Add your plan to a calendar\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Add your plan to a calendar\" [link/root] in group \"Your meal plan in your calendar\"",
           "count": 1
         },
         {
-          "identity": "link \"Bring in a recipe\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Bring in a recipe\" [link/root] in group \"Bring in a recipe from text or a photo\"",
           "count": 1
         },
         {
-          "identity": "link \"Browse recipes\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Browse recipes\" [link/root] in group \"Change a friend's recipe\"",
           "count": 1
         },
         {
@@ -8347,19 +8347,19 @@
           "count": 1
         },
         {
-          "identity": "link \"Connect an assistant\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Connect an assistant\" [link/root] in group \"Cook with your AI assistant\"",
           "count": 1
         },
         {
-          "identity": "link \"Find a recipe to cook\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Find a recipe to cook\" [link/root] in group \"Ingredient swaps\"",
           "count": 1
         },
         {
-          "identity": "link \"Get it on the App Store\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Get it on the App Store\" [link/root] in group \"Spoonjoy for iPhone and iPad\"",
           "count": 1
         },
         {
-          "identity": "link \"How to export\" [link/root] in region \"Shipped\"",
+          "identity": "link \"How to export\" [link/root] in group \"Take your kitchen with you\"",
           "count": 1
         },
         {
@@ -8367,7 +8367,7 @@
           "count": 1
         },
         {
-          "identity": "link \"Make a smart cookbook\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Make a smart cookbook\" [link/root] in group \"Smart cookbooks\"",
           "count": 1
         },
         {
@@ -8375,15 +8375,15 @@
           "count": 1
         },
         {
-          "identity": "link \"Plan your week\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Plan your week\" [link/root] in group \"Meal planner\"",
           "count": 1
         },
         {
-          "identity": "link \"Search recipes\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Search recipes\" [link/root] in group \"Find recipes and chefs\"",
           "count": 1
         },
         {
-          "identity": "link \"Set up your server\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Set up your server\" [link/root] in group \"Run Spoonjoy on your own server\"",
           "count": 1
         },
         {
@@ -8395,11 +8395,11 @@
           "count": 1
         },
         {
-          "identity": "link \"Sort your recipes\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Sort your recipes\" [link/root] in group \"Tags, categories and tools\"",
           "count": 1
         },
         {
-          "identity": "link \"Start a household\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Start a household\" [link/root] in group \"Households\"",
           "count": 1
         },
         {
@@ -8407,11 +8407,11 @@
           "count": 1
         },
         {
-          "identity": "link \"Switch a recipe's units\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Switch a recipe's units\" [link/root] in group \"Unit conversion\"",
           "count": 1
         },
         {
-          "identity": "link \"Try it in the Test Kitchen\" [link/root] in region \"Shipped\"",
+          "identity": "link \"Try it in the Test Kitchen\" [link/root] in group \"Cook one step at a time\"",
           "count": 1
         },
         {
@@ -9001,11 +9001,11 @@
           "count": 1
         },
         {
-          "identity": "button \"Remove chicken stock\" [button/root] in main",
+          "identity": "button \"Remove chicken stock\" [button/root] in group \"chicken stock\"",
           "count": 1
         },
         {
-          "identity": "button \"Remove jasmine rice\" [button/root] in main",
+          "identity": "button \"Remove jasmine rice\" [button/root] in group \"jasmine rice\"",
           "count": 1
         },
         {
@@ -9047,11 +9047,11 @@
           "count": 1
         },
         {
-          "identity": "button \"Remove chicken stock\" [button/root] in main",
+          "identity": "button \"Remove chicken stock\" [button/root] in group \"chicken stock\"",
           "count": 1
         },
         {
-          "identity": "button \"Remove jasmine rice\" [button/root] in main",
+          "identity": "button \"Remove jasmine rice\" [button/root] in group \"jasmine rice\"",
           "count": 1
         },
         {

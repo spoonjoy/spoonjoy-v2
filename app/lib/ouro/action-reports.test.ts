@@ -99,6 +99,39 @@ describe("action reports", () => {
     expect(reports.map((report) => report.outcome)).toEqual([outcome]);
   });
 
+  it.each<[string, ActionReport["outcome"][]]>([
+    ["done", ["worked"]],
+    ["failed", ["failed"]],
+    ["refused", ["failed"]],
+    ["uncertain", ["failed"]],
+    ["queued", []],
+    ["planned", []],
+    ["needs-human", []],
+    ["cancelled", ["cancelled"]],
+    ["declined", ["cancelled"]],
+    ["a-newer-state", ["failed"]],
+  ])("reads an Ouro Action's outcome by its state: %s", async (state, outcomes) => {
+    const { reports } = plugIn();
+    const outcome = { ax: "outcome/1", state };
+    expect(reportAction("recipe-save", () => outcome)).toBe(outcome);
+    await expect(reportAction("recipe-save", async () => outcome)).resolves.toBe(outcome);
+    expect(reports.map((report) => report.outcome)).toEqual([...outcomes, ...outcomes]);
+  });
+
+  it("takes only an Ouro Action's outcome for one, not an app's own answer with a state", () => {
+    const { reports } = plugIn();
+    reportAction("recipe-save", () => ({ state: "queued" }));
+    reportAction("recipe-save", () => ({ ax: "wait/1", state: "failed" }));
+    expect(reports.map((report) => report.outcome)).toEqual(["worked", "worked"]);
+  });
+
+  it("lets the app's worked decide for an Ouro Action's outcome too", () => {
+    const { reports } = plugIn();
+    reportAction("recipe-save", () => ({ ax: "outcome/1", state: "queued" }), { worked: () => true });
+    reportAction("recipe-save", () => ({ ax: "outcome/1", state: "done" }), { worked: () => false });
+    expect(reports.map((report) => report.outcome)).toEqual(["worked", "failed"]);
+  });
+
   it("lets the app say whether a result worked", async () => {
     const { reports } = plugIn();
     const worked = (answer: { errors?: string[] }) => !answer.errors;

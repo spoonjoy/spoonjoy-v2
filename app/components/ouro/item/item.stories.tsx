@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ReactNode } from "react";
+import { Badge } from "~/components/ouro/badge/badge";
 import { Button } from "~/components/ouro/button/button";
 import { Item } from "~/components/ouro/item/item";
 import { ItemGroup } from "~/components/ouro/item/item-group";
@@ -234,6 +235,40 @@ export const WithChevron: Story = {
           description="Password and sign-in"
           actions={<Button variant="plain" size="sm">2FA on</Button>}
           chevron
+        />
+      </ItemGroup>
+    </Page>
+  ),
+};
+
+/** More under the words: the row opens the person, the badges are part of it, and React stays level with the name. */
+export const WithContent: Story = {
+  parameters: { mode: "select", screenshot: { name: "item-content" } },
+  render: () => (
+    <Page>
+      <ItemGroup label="Sightings">
+        <Item
+          title="Maya"
+          description="6 minutes ago"
+          media="🙂"
+          mediaSize="icon"
+          onSelect={() => {}}
+          content={
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--ouro-gap-min, 0.5rem)" }}>
+              <Badge>Lakeside</Badge>
+              <Badge tone="success">First visit</Badge>
+            </div>
+          }
+          actions={<Button variant="soft" size="sm">React</Button>}
+        />
+        <Item
+          title="Leo"
+          description="2 hours ago"
+          media={<img src={photo("#0f766e", "#99f6e4")} alt="" />}
+          mediaSize="lg"
+          onSelect={() => {}}
+          content={<Text>The water was still, and the heron let us get close.</Text>}
+          actions={<Button variant="soft" size="sm">Reply</Button>}
         />
       </ItemGroup>
     </Page>

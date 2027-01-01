@@ -123,12 +123,15 @@ describe("Item", () => {
     }
   });
 
-  it("keeps a lifted media's place beside long text at widths where it sits beside it", async () => {
+  it.each(["sm", "md"] as const)("keeps a picture level with the title beside long text, above mediaAbove=%s", async (mediaAbove) => {
     const long = "Seared hard, then braised low in red wine and stock until the meat falls apart. ".repeat(4);
-    const { item } = await render(<Item media={<img src={pixel} alt="" data-photo="" />} mediaSize="lg" mediaAbove="sm" title="Short ribs" description={long} />);
-    const [frame, text] = [item.children[0]!.getBoundingClientRect(), item.children[1]!.getBoundingClientRect()];
-    expect(text.height).toBeGreaterThan(frame.height);
-    expect(Math.abs(frame.top + frame.height / 2 - (text.top + text.height / 2))).toBeLessThanOrEqual(1);
+    await page.viewport(1280, 800);
+    for (const [mediaSize, top] of [["sm", 15], ["md", 12], ["lg", 12]] as const) {
+      const { item } = await render(<Item media={<img src={pixel} alt="" />} mediaSize={mediaSize} mediaAbove={mediaAbove} title="Short ribs" description={long} />);
+      const [frame, text] = [item.children[0]!.getBoundingClientRect(), item.children[1]!.getBoundingClientRect()];
+      expect(text.height).toBeGreaterThan(frame.height);
+      expect(frame.top - item.getBoundingClientRect().top).toBeCloseTo(top, 0);
+    }
   });
 
   it("reveals revealActions' actions over the fast duration, as a row people hover again and again should", async () => {
@@ -318,13 +321,13 @@ describe("Item", () => {
     expect(save.top).toBeGreaterThanOrEqual(media.bottom);
     expect(save.left).toBeGreaterThan(title.right);
     // With trailing actions the root reserves their column; without any it collapses to the one column.
-    expect(item.classList.contains("grid-cols-[minmax(0,1fr)_auto]")).toBe(true);
+    expect(item.classList.contains("grid-cols-[var(--ouro-item-words)_auto]")).toBe(true);
   });
 
   it("collapses mediaAbove=always to one grid column with no trailing actions or chevron", async () => {
     const { item } = await render(<Item media={<img src={pixel} alt="" data-photo="" />} mediaAbove="always" title="Ribs" />);
-    expect(item.classList.contains("grid-cols-[minmax(0,1fr)]")).toBe(true);
-    expect(item.classList.contains("grid-cols-[minmax(0,1fr)_auto]")).toBe(false);
+    expect(item.classList.contains("grid-cols-[var(--ouro-item-words)]")).toBe(true);
+    expect(item.classList.contains("grid-cols-[var(--ouro-item-words)_auto]")).toBe(false);
   });
 
   it("stacks the media and the actions together with mediaAbove and stackBelow", async () => {
@@ -388,6 +391,267 @@ describe("Item", () => {
     expect(node).toBe(item);
     expect(getComputedStyle(item).marginTop).toBe("8px");
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("Item with content", () => {
+  const picture = <img src={pixel} alt="" />;
+  const tall = <div style={{ height: 100 }}>Details</div>;
+  const at = (item: Element, part: string) => item.querySelector(`[data-slot="item-${part}"]`)!.getBoundingClientRect();
+  const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
+
+  it("sends one press each from the row, a control in its content and an action, in that order of Tab", async () => {
+    const presses: string[] = [];
+    await render(<Item title="Maya" description="6 minutes ago" onSelect={() => presses.push("row")}
+      content={<><Button onClick={() => presses.push("like")}>Like</Button>{tall}</>}
+      actions={<Button onClick={() => presses.push("react")}>React</Button>} />);
+    const [row, like, react] = ["Maya", "Like", "React"].map((name) => page.getByRole("button", { name, exact: true }));
+    row!.element().focus();
+    await pressTab();
+    expect(document.activeElement).toBe(like!.element());
+    await pressTab();
+    expect(document.activeElement).toBe(react!.element());
+    await userEvent.click(like!);
+    await userEvent.click(react!);
+    expect(presses).toEqual(["like", "react"]);
+    const [x, y] = center(page.getByText("Details").element());
+    expect(document.elementFromPoint(x, y)).toBe(row!.element());
+    await userEvent.click(row!, { position: { x: 1, y: 1 } });
+    expect(presses).toEqual(["like", "react", "row"]);
+  });
+
+  it("is a group named by its title when static, unless the app names it or the row is another element", async () => {
+    for (const parts of [{}, { content: "Words" }, { actions: <Button>Cheer</Button> }, { content: "Words", actions: <Button>Cheer</Button> }]) {
+      const { item, host } = await render(<Item title="Leo" description="2 hours ago" {...parts} />);
+      expect(page.elementLocator(host).getByRole("group", { name: "Leo", exact: true }).element()).toBe(item);
+      expect(item.tabIndex).toBe(-1);
+    }
+    const { item: own } = await render(<Item title="Leo" role="status" />);
+    expect(own.getAttribute("role")).toBe("status");
+    expect(own.hasAttribute("aria-labelledby")).toBe(false);
+    const { item: named } = await render(<Item title="Leo" aria-label="Leo's row" content="Words" />);
+    expect(page.getByRole("group", { name: "Leo's row", exact: true }).element()).toBe(named);
+    for (const row of [<Item key="b" as="article" title="x" content="Words" />, <Item key="c" title="x" content="Words" onSelect={() => {}} />, <Item key="d" title="x" content="Words" href="#x" />]) {
+      const { item: other } = await render(row);
+      expect(other.hasAttribute("role")).toBe(false);
+      expect(other.hasAttribute("aria-labelledby")).toBe(false);
+      expect(other.querySelector('[data-slot="item-title"]')!.id).toBe("");
+    }
+  });
+
+  it.each([
+    ["no media", undefined, "sm"],
+    ["an icon", "🙂", "icon"],
+    ["a picture taller than the words", picture, "lg"],
+  ] as const)("puts the content under the words, to the row's end, and the actions level with the words, with %s", async (_, media, mediaSize) => {
+    const { item } = await render(<Item title="Maya" description="6 minutes ago" media={media} mediaSize={mediaSize} content={tall} actions={<Button>React</Button>} />);
+    const [row, body, content, actions] = [item.getBoundingClientRect(), at(item, "body"), at(item, "content"), at(item, "actions")];
+    // The gap between the rows of the grid, and no more, however tall the media.
+    expect(content.top - Math.max(body.bottom, actions.bottom)).toBeCloseTo(8, 0);
+    expect(content.left).toBeCloseTo(body.left, 0);
+    expect(content.right).toBeCloseTo(row.right, 0);
+    expect(middle(actions)).toBeCloseTo(middle(body), 0);
+    expect(actions.left).toBeGreaterThanOrEqual(body.right);
+    expect(actions.right).toBeCloseTo(row.right, 0);
+    if (media) {
+      expect(at(item, "media").right).toBeLessThan(body.left);
+      expect(at(item, "media").top - row.top).toBeCloseTo(mediaSize === "icon" ? 15 : 12, 0);
+    }
+  });
+
+  it("lines a picture up with the title when the row has content and no description", async () => {
+    const { item } = await render(<Item title="Maya" media="🙂" mediaSize="icon" content={tall} />);
+    expect(at(item, "media").top - item.getBoundingClientRect().top).toBeCloseTo(15, 0);
+  });
+
+  it.each([undefined, "sm", "md", "always"] as const)("keeps an icon level with the title, with mediaAbove=%s", async (mediaAbove) => {
+    const long = "Braised in stock until they fall apart, then rested overnight and warmed through. ".repeat(8);
+    for (const width of [600, 1280]) {
+      await page.viewport(width, 844);
+      for (const parts of [{ description: long }, { content: tall }]) {
+        const { host, item } = await render(<Item title="Maya" media="🙂" mediaSize="icon" mediaAbove={mediaAbove} {...parts} />);
+        host.style.width = "358px";
+        expect(at(item, "media").top - item.getBoundingClientRect().top).toBeCloseTo(15, 0);
+      }
+      const { item } = await render(<Item title="Maya" media="🙂" mediaSize="icon" mediaAbove={mediaAbove} />);
+      expect(middle(at(item, "media"))).toBeCloseTo(middle(at(item, "body")), 0);
+    }
+  });
+
+  const two = <><Button style={{ width: 100 }}>React</Button><Button style={{ width: 100 }}>Reply</Button></>;
+  it.each([
+    ["no media", 320, { actions: two }],
+    ["a picture", 358, { actions: two, media: picture }],
+    ["an icon", 358, { actions: two, media: "🙂", mediaSize: "icon" }],
+    ["a medium picture", 358, { actions: two, media: picture, mediaSize: "md" }],
+    ["a large picture", 380, { actions: two, media: picture, mediaSize: "lg" }],
+    ["a picture above", 320, { actions: two, media: picture, mediaAbove: "always" }],
+    ["a chevron", 358, { actions: two, media: picture, href: "#maya", chevron: true }],
+    ["actions too wide for one line", 300, { actions: two, media: picture }],
+    ["words for actions", 300, { actions: "Added on the second of May, two years ago", media: picture }],
+  ] as const)("shares the title's line as a row without content does, with %s", async (_, width, layout) => {
+    const lines = [];
+    for (const content of [undefined, "Words"]) {
+      const { host, item } = await render(<Item title="Maya" content={content} {...(layout as object)} />);
+      host.style.width = `${width}px`;
+      const row = item.getBoundingClientRect();
+      const trailing = item.querySelector<HTMLElement>('[data-slot="item-trailing"], [data-slot="item-actions"]')!;
+      const boxes = [at(item, "body"), trailing.getBoundingClientRect(), ...[...trailing.querySelectorAll("button, svg")].map((part) => part.getBoundingClientRect())];
+      lines.push(boxes.map((box) => [box.left - row.left, box.width, box.height].map(Math.round)));
+      const buttons = [...trailing.querySelectorAll("button")].map((button) => button.getBoundingClientRect().top);
+      if (width > 300) expect(new Set(buttons).size).toBe(1);
+    }
+    expect(lines[1]).toEqual(lines[0]);
+  });
+
+  it.each([
+    ["no media", {}, 1280, 16],
+    ["a picture", { media: picture }, 1280, 72],
+    ["a picture above", { media: picture, mediaAbove: "always" }, 1280, 16],
+    ["a picture above below sm, on a phone", { media: picture, mediaAbove: "sm" }, 600, 16],
+    ["a picture above below md, on a tablet", { media: picture, mediaAbove: "md" }, 700, 16],
+    ["a picture above below sm, on a laptop", { media: picture, mediaAbove: "sm" }, 1280, 72],
+    ["an icon that never goes above, on a phone", { media: "🙂", mediaSize: "icon", mediaAbove: "sm" }, 600, 72],
+  ] as const)("gives long actions all of the line the media leaves, with %s", async (_, layout, viewport, taken) => {
+    await page.viewport(viewport, 844);
+    const { host, item } = await render(<Item title="Maya" content="Words" actions="Added on the second of May, two years ago, from the market by the lake" {...layout} />);
+    host.style.width = "300px";
+    expect(at(item, "actions").width).toBeCloseTo(300 - taken, 0);
+    expect(at(item, "actions").right).toBeCloseTo(item.getBoundingClientRect().right, 0);
+  });
+
+  it("gives long words all of a wide row", async () => {
+    const { host, item } = await render(<Item title="Maya" description={"By the lake at dawn. ".repeat(10)} content="Words" />);
+    host.style.width = "600px";
+    expect(at(item, "body").width).toBeCloseTo(600, 0);
+  });
+
+  it("leaves a row without content one gap between its parts, with its media above and its actions stacked", async () => {
+    await page.viewport(600, 844);
+    const { item } = await render(<Item title="Maya" media={picture} mediaAbove="sm" stackBelow="sm" actions={<Button>React</Button>} />);
+    expect(at(item, "body").top - at(item, "media").bottom).toBeCloseTo(8, 0);
+    expect(at(item, "actions").top - at(item, "body").bottom).toBeCloseTo(8, 0);
+  });
+
+  it("keeps a chevron with the actions, level with the words", async () => {
+    const { item } = await render(<Item href="#maya" title="Maya" description="6 minutes ago" content={tall} actions={<Button>React</Button>} chevron />);
+    expect(middle(at(item, "trailing"))).toBeCloseTo(middle(at(item, "body")), 0);
+    expect(at(item, "chevron").left).toBeGreaterThan(at(item, "actions").right);
+    expect(at(item, "content").top).toBeGreaterThan(at(item, "trailing").bottom);
+  });
+
+  it.each(["always", "sm", "md"] as const)("keeps the content under the words with the media above, with mediaAbove=%s", async (mediaAbove) => {
+    await page.viewport(mediaAbove === "md" ? 700 : 600, 844);
+    const { item } = await render(<Item title="Maya" media={picture} mediaAbove={mediaAbove} content={tall} actions={<Button>React</Button>} />);
+    const above = () => {
+      expect(at(item, "media").top - item.getBoundingClientRect().top).toBeCloseTo(12, 0);
+      const [media, body, content, actions] = ["media", "body", "content", "actions"].map((part) => at(item, part)) as [DOMRect, DOMRect, DOMRect, DOMRect];
+      expect(Math.min(body.top, actions.top) - media.bottom).toBeCloseTo(8, 0);
+      expect(middle(actions)).toBeCloseTo(middle(body), 0);
+      expect(content.top - Math.max(body.bottom, actions.bottom)).toBeCloseTo(8, 0);
+      expect(content.left).toBeCloseTo(media.left, 0);
+      expect(body.left).toBeCloseTo(media.left, 0);
+    };
+    above();
+    await page.viewport(1280, 800);
+    if (mediaAbove === "always") return above();
+    await expect.poll(() => at(item, "media").width).toBe(40);
+    expect(at(item, "media").top - item.getBoundingClientRect().top).toBeCloseTo(15, 0);
+    expect(at(item, "content").left).toBeCloseTo(at(item, "body").left, 0);
+    expect(at(item, "body").left).toBeGreaterThan(at(item, "media").right);
+    expect(middle(at(item, "actions"))).toBeCloseTo(middle(at(item, "body")), 0);
+  });
+
+  it.each([undefined, picture])("puts the actions under the content below stackBelow", async (media) => {
+    await page.viewport(600, 844);
+    const { item } = await render(<Item title="Maya" media={media} content={tall} actions={<Button>React</Button>} stackBelow="sm" />);
+    expect(at(item, "actions").top - at(item, "content").bottom).toBeCloseTo(8, 0);
+    expect(at(item, "actions").left).toBeCloseTo(at(item, "body").left, 0);
+    expect(page.getByRole("button", { name: "React" }).element().getBoundingClientRect().left).toBeCloseTo(at(item, "body").left, 0);
+    await page.viewport(1280, 800);
+    await expect.poll(() => at(item, "actions").bottom < at(item, "content").top).toBe(true);
+  });
+
+  it.each([
+    ["no media", {}],
+    ["a picture", { media: picture }],
+    ["a picture above", { media: picture, mediaAbove: "always" }],
+    ["a chevron", { href: "#maya", chevron: true }],
+  ] as const)("keeps actions under the content inside the row, so a wide one scrolls, with %s", async (_, layout) => {
+    const wide = <div data-wide="" style={{ maxWidth: "100%", minWidth: 0, overflowX: "auto" }}><div style={{ width: 600 }}>Every day of the week</div></div>;
+    for (const [viewport, width, stackBelow] of [[600, 358, "sm"], [700, 358, "md"], [1280, 240, undefined]] as const) {
+      await page.viewport(viewport, 844);
+      for (const dir of ["ltr", "rtl"]) {
+        const { host, item } = await render(<div dir={dir}><Item title="Maya" content="Words" actions={wide} stackBelow={stackBelow} {...layout} /></div>);
+        host.style.width = `${width}px`;
+        const [row, box, scroller] = [item.getBoundingClientRect(), at(item, "actions"), item.querySelector("[data-wide]")!];
+        expect(box.top).toBeGreaterThanOrEqual(at(item, "content").bottom);
+        expect(box.left).toBeGreaterThanOrEqual(row.left - 0.5);
+        expect(box.right).toBeLessThanOrEqual(row.right + 0.5);
+        expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      }
+    }
+  });
+
+  it("gives the content the whole row at a large text size, with the actions under it", async () => {
+    const { host, item } = await render(<Item title="Maya" description="6 minutes ago" media={picture} content={tall} actions={<Button>React</Button>} />);
+    const phone = 358;
+    host.style.width = `${phone}px`;
+    expect(at(item, "actions").bottom).toBeLessThan(at(item, "content").top);
+    const root = document.documentElement;
+    const size = root.style.fontSize;
+    root.style.fontSize = "32px";
+    try {
+      await expect.poll(() => at(item, "content").width).toBeCloseTo(phone, 0);
+      expect(at(item, "content").left).toBeCloseTo(at(item, "media").left, 0);
+      expect(at(item, "content").top).toBeGreaterThanOrEqual(Math.max(at(item, "media").bottom, at(item, "body").bottom));
+      expect(at(item, "body").left).toBeGreaterThan(at(item, "media").right);
+      expect(at(item, "actions").top).toBeGreaterThanOrEqual(at(item, "content").bottom);
+      expect(page.getByRole("button", { name: "React" }).element().getBoundingClientRect().left).toBeCloseTo(at(item, "content").left, 0);
+    } finally {
+      root.style.fontSize = size;
+    }
+  });
+
+  it.each([
+    ["no media", {}, 1280],
+    ["media beside the words", { media: picture }, 1280],
+    ["media above at every width", { media: picture, mediaAbove: "always" }, 1280],
+    ["media above below sm", { media: picture, mediaAbove: "sm" }, 600],
+    ["media above below md", { media: picture, mediaAbove: "md" }, 700],
+    ["its actions stacked", { stackBelow: "sm" }, 600],
+  ] as const)("keeps its parts together in a row stretched taller than them, with %s", async (_, layout, width) => {
+    await page.viewport(width, 844);
+    const { item } = await render(<Item title="Maya" content="Words" actions={<Button>React</Button>} style={{ height: 700 }} {...layout} />);
+    const [body, content, actions] = [at(item, "body"), at(item, "content"), at(item, "actions")];
+    const stacks = "stackBelow" in layout;
+    expect(content.top - (stacks ? body.bottom : Math.max(body.bottom, actions.bottom))).toBeCloseTo(8, 0);
+    if (stacks) expect(actions.top - content.bottom).toBeCloseTo(8, 0);
+    if ("mediaAbove" in layout) expect(Math.min(body.top, actions.top) - at(item, "media").bottom).toBeCloseTo(8, 0);
+    else expect(Math.min(body.top, stacks ? body.top : actions.top) - item.getBoundingClientRect().top).toBeCloseTo(12, 0);
+  });
+
+  it.each([[280, 16], [358, 32]])("fits a %dpx column through wrappers that size to their children, with %dpx text", async (width, size) => {
+    const { host, item } = await render(<div style={{ display: "flex", flexWrap: "wrap" }}><div style={{ display: "flex", flexDirection: "column" }}><Item title="Maya" media={picture} content="Words" actions={<Button>React</Button>} /></div></div>);
+    host.style.width = `${width}px`;
+    const root = document.documentElement;
+    const before = root.style.fontSize;
+    root.style.fontSize = `${size}px`;
+    try {
+      await expect.poll(() => item.getBoundingClientRect().width).toBeLessThanOrEqual(width);
+      expect(host.scrollWidth).toBe(host.clientWidth);
+      if (size === 32) {
+        expect(at(item, "content").width).toBeCloseTo(item.getBoundingClientRect().width, 0);
+        expect(at(item, "actions").top).toBeGreaterThanOrEqual(at(item, "content").bottom);
+      }
+    } finally {
+      root.style.fontSize = before;
+    }
+  });
+
+  it("keeps a width in a parent that sizes its children to fit", async () => {
+    const { item } = await render(<div style={{ display: "flex" }}><Item title="Maya" content="Words" /></div>);
+    expect(item.getBoundingClientRect().width).toBe(320);
   });
 });
 
