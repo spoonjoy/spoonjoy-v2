@@ -23,7 +23,7 @@ export function reportRecipeSave<Args extends SaveArgs>(args: Args): Args {
         finish(openedSavedRecipe(answer) ? "worked" : "failed");
         return answer;
       } catch (error) {
-        // React Router throws a redirect, and the abort of a save the person left.
+        // React Router throws a redirect, and a request that was stopped. Leaving the page doesn't stop a save.
         finish(openedSavedRecipe(error) ? "worked" : args.request.signal.aborted ? "cancelled" : "failed");
         throw error;
       }
