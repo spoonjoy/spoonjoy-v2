@@ -1,10 +1,9 @@
 /**
  * Server-side analytics for Spoonjoy.
  *
- * Wraps PostHog's HTTP capture API directly (no `posthog-node` SDK
- * dependency) so it works in Cloudflare Workers without pulling Node
- * polyfills. Used today for capturing server-side exceptions; can be
- * extended for other server-emitted events as needed.
+ * Sends with app-services' `sendEvent`, as every app of ours does, and
+ * decides here what an event may say. PostHog stores neither the sender's
+ * address nor a guess at the place.
  *
  * Configuration: `POSTHOG_KEY` is required to enable capture. `POSTHOG_HOST`
  * overrides the ingestion endpoint (defaults to `https://us.i.posthog.com`).
@@ -14,6 +13,8 @@
  * include request bodies, cookies, auth headers, tokens, raw query strings,
  * or nested objects that could hide user-entered content.
  */
+
+import { sendEvent, type AppEvent } from "app-services/events";
 
 import { DEFAULT_POSTHOG_HOST, isTruthyEnvFlag } from "~/lib/analytics";
 
@@ -106,13 +107,7 @@ export interface CaptureEventInput {
   properties?: Record<string, unknown>;
 }
 
-interface CapturePayload {
-  api_key: string;
-  event: string;
-  distinct_id: string;
-  timestamp: string;
-  properties: Record<string, unknown>;
-}
+type PreparedEvent = AppEvent & { properties: Record<string, unknown> };
 
 const SERVER_EVENT_NAME_RE = /^spoonjoy(?:\.[a-z0-9_]+)+$/;
 const UNSAFE_PROPERTY_KEYS = new Set([
@@ -162,10 +157,6 @@ function errorToProps(error: unknown): Record<string, unknown> {
     $exception_message: message,
     $exception_stack_trace_raw: null,
   };
-}
-
-function postHogCaptureUrl(host: string) {
-  return `${host.replace(/\/$/, "")}/i/v0/e/`;
 }
 
 function assertServerEventName(event: string) {
@@ -220,10 +211,9 @@ export function safeAnalyticsProperties(properties?: Record<string, unknown>): R
  * can be unit-tested without touching the network.
  */
 export function buildCaptureExceptionPayload(
-  config: Extract<PostHogServerConfig, { enabled: true }>,
   input: CaptureExceptionInput,
   now: () => Date = () => new Date(),
-): CapturePayload {
+): PreparedEvent {
   const props: Record<string, unknown> = {
     ...errorToProps(input.error),
     $lib: "spoonjoy-server",
@@ -237,11 +227,12 @@ export function buildCaptureExceptionPayload(
   }
 
   return {
-    api_key: config.key,
     event: "$exception",
-    distinct_id: input.distinctId,
-    timestamp: now().toISOString(),
-    properties: props,
+    who: input.distinctId,
+    at: now(),
+    profile: true,
+    // Callers pass `extras` as plain values; `errorToProps` has already flattened the error.
+    properties: props as PreparedEvent["properties"],
   };
 }
 
@@ -251,17 +242,16 @@ export function buildCaptureExceptionPayload(
  * arbitrary PostHog browser events or raw request data from server code.
  */
 export function buildCaptureEventPayload(
-  config: Extract<PostHogServerConfig, { enabled: true }>,
   input: CaptureEventInput,
   now: () => Date = () => new Date(),
-): CapturePayload {
+): PreparedEvent {
   assertServerEventName(input.event);
 
   return {
-    api_key: config.key,
     event: input.event,
-    distinct_id: input.distinctId,
-    timestamp: now().toISOString(),
+    who: input.distinctId,
+    at: now(),
+    profile: true,
     properties: {
       ...safeAnalyticsProperties(input.properties),
       $lib: "spoonjoy-server",
@@ -286,8 +276,8 @@ export async function captureException(
 ): Promise<void> {
   if (!config.enabled) return;
 
-  const payload = buildCaptureExceptionPayload(config, input);
-  await postCapturePayload(config.host, payload, fetchImpl);
+  const payload = buildCaptureExceptionPayload(input);
+  await sendEvent(config, payload, fetchImpl);
 }
 
 /**
@@ -302,8 +292,8 @@ export async function captureEvent(
   if (!config.enabled) return;
 
   try {
-    const payload = buildCaptureEventPayload(config, input);
-    await postCapturePayload(config.host, payload, fetchImpl);
+    const payload = buildCaptureEventPayload(input);
+    await sendEvent(config, payload, fetchImpl);
   } catch {
     // Intentional: invalid telemetry input or PostHog outage must not surface
     // as an app/API error.
@@ -322,29 +312,11 @@ export async function captureIdentify(
 ): Promise<void> {
   if (!config.enabled) return;
 
-  await postCapturePayload(config.host, {
-    api_key: config.key,
+  await sendEvent(config, {
     event: "$identify",
-    distinct_id: input.distinctId,
-    timestamp: now().toISOString(),
+    who: input.distinctId,
+    at: now(),
+    profile: true,
     properties: { $anon_distinct_id: input.anonDistinctId, $lib: "spoonjoy-server" },
   }, fetchImpl);
-}
-
-async function postCapturePayload(
-  host: string,
-  payload: CapturePayload,
-  fetchImpl: typeof fetch,
-): Promise<void> {
-  const url = postHogCaptureUrl(host);
-
-  try {
-    await fetchImpl(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    // Intentional: PostHog outage must not surface as an app error.
-  }
 }

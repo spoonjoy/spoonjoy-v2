@@ -110,6 +110,9 @@ importers:
       '@simplewebauthn/server':
         specifier: ^13.3.2
         version: 13.3.3
+      app-services:
+        specifier: https://github.com/ourostack/app-services/releases/download/v0.6.0/app-services-0.6.0.tgz
+        version: https://github.com/ourostack/app-services/releases/download/v0.6.0/app-services-0.6.0.tgz
       arctic:
         specifier: ^3.7.0
         version: 3.7.0
@@ -2206,6 +2209,10 @@ packages:
     resolution: {integrity: sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA==}
     engines: {node: '>=10'}
 
+  app-services@https://github.com/ourostack/app-services/releases/download/v0.6.0/app-services-0.6.0.tgz:
+    resolution: {integrity: sha512-xQze6ozTBa/v3pdXkNR/4hQ/nk+p0fcI692nXDjTP7t4Mt9w7wzkXjK9zarIp8yWov0pOaB9t1yhV9i1Msef1w==, tarball: https://github.com/ourostack/app-services/releases/download/v0.6.0/app-services-0.6.0.tgz}
+    version: 0.6.0
+
   arctic@3.7.0:
     resolution: {integrity: sha512-ZMQ+f6VazDgUJOd+qNV+H7GohNSYal1mVjm5kEaZfE2Ifb7Ss70w+Q7xpJC87qZDkMZIXYf0pTIYZA0OPasSbw==}
     deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
@@ -2573,7 +2580,7 @@ packages:
 
   get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.5.1.tar.gz:
     resolution: {integrity: sha512-yc906SQgCnr1zTd+p/HKu361hk7KcTrXbQTP1fGq13RfvBAXAMkRs0YR1HBnwm5u1uXy9WwUmmoxEw9o/b75CA==, tarball: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.5.1.tar.gz}
-    version: 0.3.0
+    version: 0.5.1
     engines: {node: '>=22.13'}
 
   get-tsconfig@4.13.1:
@@ -5310,6 +5317,10 @@ snapshots:
   ansi-regex@5.0.1: {}
 
   ansi-styles@5.2.0: {}
+
+  app-services@https://github.com/ourostack/app-services/releases/download/v0.6.0/app-services-0.6.0.tgz:
+    dependencies:
+      node-app-attest: 2.2.0
 
   arctic@3.7.0:
     dependencies:

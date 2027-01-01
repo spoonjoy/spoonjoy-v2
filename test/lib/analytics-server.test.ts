@@ -112,16 +112,9 @@ describe("analytics request context helpers", () => {
 });
 
 describe("buildCaptureExceptionPayload", () => {
-  const config = {
-    enabled: true as const,
-    key: "ph_test",
-    host: DEFAULT_POSTHOG_HOST,
-  };
-
   it("captures Error name, message, and stack", () => {
     const error = new TypeError("boom");
     const payload = buildCaptureExceptionPayload(
-      config,
       {
         error,
         distinctId: "user_123",
@@ -132,9 +125,8 @@ describe("buildCaptureExceptionPayload", () => {
     );
 
     expect(payload.event).toBe("$exception");
-    expect(payload.api_key).toBe("ph_test");
-    expect(payload.distinct_id).toBe("user_123");
-    expect(payload.timestamp).toBe("2026-05-27T20:00:00.000Z");
+    expect(payload.who).toBe("user_123");
+    expect(payload.at).toEqual(new Date("2026-05-27T20:00:00.000Z"));
     expect(payload.properties.$exception_type).toBe("TypeError");
     expect(payload.properties.$exception_message).toBe("boom");
     expect(payload.properties.$exception_stack_trace_raw).toContain("TypeError");
@@ -145,7 +137,6 @@ describe("buildCaptureExceptionPayload", () => {
 
   it("handles string throws", () => {
     const payload = buildCaptureExceptionPayload(
-      config,
       { error: "string error", distinctId: "anon" },
       () => new Date("2026-05-27T20:00:00.000Z"),
     );
@@ -157,7 +148,6 @@ describe("buildCaptureExceptionPayload", () => {
 
   it("handles plain-object throws via JSON.stringify", () => {
     const payload = buildCaptureExceptionPayload(
-      config,
       { error: { code: 42, info: "weird" }, distinctId: "anon" },
       () => new Date("2026-05-27T20:00:00.000Z"),
     );
@@ -173,7 +163,6 @@ describe("buildCaptureExceptionPayload", () => {
     circular.self = circular;
 
     const payload = buildCaptureExceptionPayload(
-      config,
       { error: circular, distinctId: "anon" },
       () => new Date("2026-05-27T20:00:00.000Z"),
     );
@@ -184,7 +173,6 @@ describe("buildCaptureExceptionPayload", () => {
 
   it("merges extras without clobbering exception properties", () => {
     const payload = buildCaptureExceptionPayload(
-      config,
       {
         error: new Error("boom"),
         distinctId: "anon",
@@ -204,7 +192,6 @@ describe("buildCaptureExceptionPayload", () => {
     const error = new Error("x");
     Object.defineProperty(error, "name", { value: "" });
     const payload = buildCaptureExceptionPayload(
-      config,
       { error, distinctId: "anon" },
       () => new Date("2026-05-27T20:00:00.000Z"),
     );
@@ -216,7 +203,6 @@ describe("buildCaptureExceptionPayload", () => {
     const error = new Error("no stack");
     Object.defineProperty(error, "stack", { value: undefined });
     const payload = buildCaptureExceptionPayload(
-      config,
       { error, distinctId: "anon" },
       () => new Date("2026-05-27T20:00:00.000Z"),
     );
@@ -226,7 +212,6 @@ describe("buildCaptureExceptionPayload", () => {
 
   it("omits route and method when not provided", () => {
     const payload = buildCaptureExceptionPayload(
-      config,
       { error: new Error("boom"), distinctId: "anon" },
       () => new Date("2026-05-27T20:00:00.000Z"),
     );
@@ -237,15 +222,8 @@ describe("buildCaptureExceptionPayload", () => {
 });
 
 describe("buildCaptureEventPayload", () => {
-  const config = {
-    enabled: true as const,
-    key: "ph_test",
-    host: DEFAULT_POSTHOG_HOST,
-  };
-
   it("builds a generic server event payload with locked server metadata", () => {
     const payload = buildCaptureEventPayload(
-      config,
       {
         event: "spoonjoy.api_v1.request",
         distinctId: "chef_123",
@@ -260,10 +238,10 @@ describe("buildCaptureEventPayload", () => {
     );
 
     expect(payload).toEqual({
-      api_key: "ph_test",
       event: "spoonjoy.api_v1.request",
-      distinct_id: "chef_123",
-      timestamp: "2026-06-03T14:00:00.000Z",
+      who: "chef_123",
+      at: new Date("2026-06-03T14:00:00.000Z"),
+      profile: true,
       properties: {
         route: "/api/v1/recipes/:id",
         method: "GET",
@@ -275,7 +253,7 @@ describe("buildCaptureEventPayload", () => {
 
   it("rejects non-Spoonjoy event names at payload construction time", () => {
     expect(() =>
-      buildCaptureEventPayload(config, {
+      buildCaptureEventPayload({
         event: "$pageview",
         distinctId: "chef_123",
       }),
@@ -283,7 +261,7 @@ describe("buildCaptureEventPayload", () => {
   });
 
   it("drops unsafe property keys and keeps safe sibling metadata", () => {
-    const payload = buildCaptureEventPayload(config, {
+    const payload = buildCaptureEventPayload({
       event: "spoonjoy.oauth.token",
       distinctId: "server",
       properties: {
@@ -318,7 +296,7 @@ describe("buildCaptureEventPayload", () => {
   });
 
   it("normalizes unsupported property values instead of leaking object contents", () => {
-    const payload = buildCaptureEventPayload(config, {
+    const payload = buildCaptureEventPayload({
       event: "spoonjoy.api_v1.request",
       distinctId: "chef_123",
       properties: {
@@ -340,7 +318,7 @@ describe("buildCaptureEventPayload", () => {
   });
 
   it("drops mixed arrays when any item is unsupported", () => {
-    const payload = buildCaptureEventPayload(config, {
+    const payload = buildCaptureEventPayload({
       event: "spoonjoy.api_v1.request",
       distinctId: "chef_123",
       properties: {
@@ -355,7 +333,7 @@ describe("buildCaptureEventPayload", () => {
   });
 
   it("uses only locked server metadata when no properties are supplied", () => {
-    const payload = buildCaptureEventPayload(config, {
+    const payload = buildCaptureEventPayload({
       event: "spoonjoy.api_v1.request",
       distinctId: "chef_123",
     });
@@ -401,6 +379,7 @@ describe("captureEvent", () => {
     expect(body.distinct_id).toBe("chef_1");
     expect(body.properties.route_template).toBe("/mcp");
     expect(body.properties.$lib).toBe("spoonjoy-server");
+    expect(body.properties.$ip).toBe("0.0.0.0");
   });
 
   it("swallows fetch failures for generic events", async () => {
