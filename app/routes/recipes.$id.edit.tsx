@@ -52,6 +52,8 @@ import { Button } from "~/components/ouro/button/button";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { startTransition, useEffect, useRef, useState } from "react";
 import { parseRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { reportRecipeSave } from "~/lib/recipe-save-report";
 
 interface ActionData {
   errors?: {
@@ -163,7 +165,11 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   return { recipe, coverImageUrl, formattedSteps, imported, visibility };
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+// A save carries a photo, so it is the one form here sent as multipart; a step's move or delete is not.
+export async function clientAction(args: Route.ClientActionArgs) {
+  const isSave = args.request.headers.get("Content-Type")?.startsWith("multipart/form-data");
+  return keepPageWhenLost(isSave ? reportRecipeSave(args) : args);
+}
 
 export async function action({ request, params, context }: Route.ActionArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);

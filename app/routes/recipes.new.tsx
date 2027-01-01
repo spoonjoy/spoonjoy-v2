@@ -48,6 +48,7 @@ import { RecipeImportPanel, type RecipeImportActionData } from "~/components/rec
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { keepPageWhenLost, keepPageWhenSaveFails } from "~/lib/lost-request";
 import { newBrowserId } from "~/lib/browser-id";
+import { reportRecipeSave } from "~/lib/recipe-save-report";
 
 // Only this page's live create submissions get save-specific recovery; other forms may inherit its query string.
 const pendingRecipeCreates = new Set<string>();
@@ -95,7 +96,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 export async function clientAction(args: Route.ClientActionArgs) {
   const marker = new URL(args.request.url).searchParams.get("recipe-create");
   return marker !== null && pendingRecipeCreates.has(marker)
-    ? keepPageWhenSaveFails(args, { errors: { general: UNCONFIRMED_SAVE_MESSAGE } } satisfies ActionData)
+    ? keepPageWhenSaveFails(reportRecipeSave(args), { errors: { general: UNCONFIRMED_SAVE_MESSAGE } } satisfies ActionData)
     : keepPageWhenLost(args);
 }
 
