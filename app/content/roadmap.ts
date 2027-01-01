@@ -45,8 +45,8 @@ export interface RoadmapItem {
 }
 
 export const ROADMAP_STATUSES: ReadonlyArray<{ id: RoadmapStatus; title: string; summary: string }> = [
-  { id: "shipped", title: "Shipped", summary: "Live on spoonjoy.app today. Some of it is still on its way to the iPhone and iPad app." },
-  { id: "building", title: "Building now", summary: "On the stove: being built and tested this week." },
+  { id: "shipped", title: "Shipped", summary: "Live on spoonjoy.app. New things can reach the website before the iPhone and iPad app." },
+  { id: "building", title: "Building now", summary: "On the stove: being built and tested." },
   { id: "next", title: "Next", summary: "Prepped and up next, in roughly this order." },
   { id: "later", title: "Later", summary: "Planned, and coming after the next batch." },
 ];
