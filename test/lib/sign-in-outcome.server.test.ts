@@ -97,7 +97,7 @@ describe("captureIdentify", () => {
       event: "$identify",
       distinct_id: "user_1",
       timestamp: "2026-11-15T00:00:00.000Z",
-      properties: { $anon_distinct_id: "native_install:abc12345", $lib: "spoonjoy-server" },
+      properties: { $anon_distinct_id: "native_install:abc12345", $lib: "spoonjoy-server", $ip: "0.0.0.0", $geoip_disable: true },
     });
   });
 
