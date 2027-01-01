@@ -3,7 +3,7 @@ import { hydrateRoot } from "react-dom/client";
 import { HydratedRouter } from "react-router/dom";
 import posthog from "posthog-js";
 import { PostHogProvider } from "@posthog/react";
-import { captureSafeClientEvent, resolvePostHogConfig } from "~/lib/analytics";
+import { captureSafeClientEvent, resolvePostHogConfig, stripAddressQueries } from "~/lib/analytics";
 import { onActionReport } from "~/lib/ouro/action-reports";
 import { holdLinkContact } from "~/domains/platform";
 import { noteEarlyTyping } from "~/lib/kept-typing";
@@ -18,6 +18,7 @@ const posthogConfig = resolvePostHogConfig(import.meta.env);
 if (posthogConfig.enabled) {
   posthog.init(posthogConfig.key, {
     api_host: posthogConfig.host,
+    before_send: stripAddressQueries,
     capture_pageview: false, // We'll capture manually via React Router
     capture_pageleave: true,
     capture_exceptions: true, // PostHog auto-captures unhandled errors + promise rejections

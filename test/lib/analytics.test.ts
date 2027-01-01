@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   captureSafeClientEvent,
   DEFAULT_POSTHOG_HOST,
@@ -7,6 +7,7 @@ import {
   resolvePostHogConfig,
   responseStatusClass,
   safeClientTelemetryProperties,
+  stripAddressQueries,
   toAnalyticsPageUrl,
 } from "~/lib/analytics";
 
@@ -219,5 +220,40 @@ describe("safe client telemetry", () => {
       },
     );
     expect(posthog.capture).toHaveBeenCalledWith("spoonjoy.developer.docs.viewed", {});
+  });
+});
+
+describe("the addresses PostHog adds by itself", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("leave without the search a visit began with or the page's query and hash", async () => {
+    const { PostHog } = await import("posthog-js");
+    const sent: unknown[] = [];
+    window.history.replaceState(null, "", "/search?q=grandmas+soup");
+    const client = new PostHog().init("ph_test", {
+      before_send: [stripAddressQueries, (event) => { sent.push(event); return null; }],
+      autocapture: false, capture_pageview: false, capture_pageleave: false, disable_session_recording: true,
+      advanced_disable_decide: true, disable_external_dependency_loading: true, person_profiles: "always", opt_out_useragent_filter: true,
+    }, "address-test");
+    client.capture("first");
+    window.history.replaceState(null, "", "/recipes/r1/edit?imported=1#steps");
+    client.capture("spoonjoy.action", { action: "recipe-save" });
+
+    expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent)).not.toMatch(/grandmas|imported|#steps/);
+    expect(sent[1]).toMatchObject({
+      properties: {
+        action: "recipe-save",
+        $current_url: `${window.location.origin}/recipes/r1/edit`,
+        $session_entry_url: `${window.location.origin}/search`,
+      },
+    });
+  });
+
+  it("are cut in what is kept about the person too, and a dropped event stays dropped", () => {
+    expect(stripAddressQueries({ properties: { page: 1 }, $set: { seen: "https://a.example/b#c" }, $set_once: { $initial_current_url: "https://a.example/search?q=soup", note: "why?" } })).toEqual({
+      properties: { page: 1 }, $set: { seen: "https://a.example/b" }, $set_once: { $initial_current_url: "https://a.example/search", note: "why?" },
+    });
+    expect(stripAddressQueries(null)).toBeNull();
   });
 });
