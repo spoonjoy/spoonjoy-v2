@@ -135,6 +135,41 @@ describe("buildCaptureExceptionPayload", () => {
     expect(payload.properties.$lib).toBe("spoonjoy-server");
   });
 
+  it("gives PostHog's Error tracking the failure, entry point first and the same after every deploy", () => {
+    const listFor = (hash: string) => {
+      const error = new TypeError("boom");
+      error.stack = [
+        "TypeError: boom",
+        `    at load (assets/sheet-lazy-${hash}.js:8368:10)`,
+        `    at assets/sheet-lazy-${hash}.js:3488:91`,
+        "    at Array.map (<anonymous>)",
+      ].join("\n");
+      return buildCaptureExceptionPayload({ error, distinctId: "server" }).properties.$exception_list;
+    };
+    const frame = { platform: "custom", lang: "javascript", resolved: true };
+
+    expect(listFor("DjdI8NcX")).toEqual([{
+      type: "TypeError",
+      value: "boom",
+      stacktrace: {
+        type: "raw",
+        frames: [
+          { ...frame, function: "Array.map", filename: "<anonymous>", in_app: false },
+          { ...frame, function: "<anonymous>", filename: "assets/sheet-lazy.js", lineno: 3488, colno: 91, in_app: true },
+          { ...frame, function: "load", filename: "assets/sheet-lazy.js", lineno: 8368, colno: 10, in_app: true },
+        ],
+      },
+    }]);
+    expect(listFor("6T0b-h2S")).toEqual(listFor("DjdI8NcX"));
+  });
+
+  it("gives Error tracking a thrown value that has no stack", () => {
+    const listFor = (error: unknown) => buildCaptureExceptionPayload({ error, distinctId: "server" }).properties.$exception_list;
+
+    expect(listFor("string error")).toEqual([{ type: "NonError", value: "string error" }]);
+    expect(listFor(undefined)).toEqual([{ type: "NonError", value: "undefined" }]);
+  });
+
   it("handles string throws", () => {
     const payload = buildCaptureExceptionPayload(
       { error: "string error", distinctId: "anon" },
