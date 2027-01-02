@@ -11,6 +11,7 @@ import {
   postHogClientOptions,
   toAnalyticsPageUrl,
 } from "~/lib/analytics";
+import { setBrowserUsageCounts } from "~/domains/platform";
 
 describe("analytics configuration", () => {
   it("treats true-ish environment flags as enabled", () => {
@@ -278,5 +279,41 @@ describe("what PostHog adds to an event by itself", () => {
       $set_once: { $initial_current_url: "https://a.example/search", note: "why? #1" },
     });
     expect(makeEventPrivate(null)).toBeNull();
+  });
+});
+
+describe("turning usage reports off for a browser", () => {
+  afterEach(() => {
+    setBrowserUsageCounts(true);
+    Reflect.deleteProperty(navigator, "sendBeacon");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends PostHog nothing from a page already open, and the same page sends with them on", async () => {
+    const { PostHog } = await import("posthog-js");
+    const addresses: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (address: unknown) => { addresses.push(String(address)); return new Response("{}"); }));
+    vi.spyOn(XMLHttpRequest.prototype, "open").mockImplementation((_method: string, address: string | URL) => { addresses.push(String(address)); });
+    vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => undefined);
+    Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: (address: string) => { addresses.push(String(address)); return true; } });
+    const client = new PostHog().init("ph_test", {
+      ...postHogClientOptions("https://us.i.posthog.com"),
+      disable_external_dependency_loading: true, person_profiles: "always", opt_out_useragent_filter: true,
+    }, "off-switch-test");
+    const usePage = async () => {
+      addresses.length = 0;
+      client.capture("$pageview");
+      client.capture("spoonjoy.action", { action: "recipe-save" });
+      client.captureException(new Error("broke"));
+      window.dispatchEvent(new Event("pagehide"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return addresses.filter((address) => address.includes("posthog.com"));
+    };
+
+    expect(await usePage()).not.toEqual([]);
+    setBrowserUsageCounts(false);
+    client.identify("cook-1");
+    expect(await usePage()).toEqual([]);
   });
 });

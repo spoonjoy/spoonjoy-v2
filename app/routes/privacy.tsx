@@ -6,6 +6,7 @@ import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { claim } from "~/lib/ouro/claims";
 
+// A change to what Spoonjoy keeps or sends changes this page in the same pull request.
 const LAST_UPDATED = "January 1, 2027";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
@@ -45,7 +46,7 @@ export default function Privacy() {
           <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. {claim("Token secrets are stored hashed and shown only once.", { source: { test: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }, verify: [{ testExists: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }] })}</li>
           <li>Optional push-notification subscriptions, if you turn them on.</li>
           <li>On iPhone and iPad, a key the app makes to show Spoonjoy it is the real app when you sign in, checked with Apple. {claim("We keep it without your account, with only the day it was last used, and delete it once it has gone unused for 90 days.", { source: { test: "test/routes/api-v1-app-attest.test.ts::App Attest on the app's sign-ins > keeping a device's key > deletes a key once it has gone unused for 90 days, and no sooner" }, verify: [{ testExists: "test/routes/api-v1-app-attest.test.ts::App Attest on the app's sign-ins > keeping a device's key > keeps one Apple signed for the app, with no account and only the day" }, { testExists: "test/routes/api-v1-app-attest.test.ts::App Attest on the app's sign-ins > keeping a device's key > deletes a key once it has gone unused for 90 days, and no sooner" }] })}</li>
-          <li>Limited technical and product-usage data (for example, error reports and feature interactions) to keep the service reliable.</li>
+          <li>Usage and error reports, such as which pages you open and whether saving a recipe worked, to run Spoonjoy and fix it. “Your choices” below says how to turn these off, and what our servers still record.</li>
         </ul>
       </ReadingSection>
 
@@ -146,7 +147,7 @@ export default function Privacy() {
           <li>Update your profile and content at any time.</li>
           <li>Revoke API tokens and connector access from account settings.</li>
           <li>Turn notifications off at any time.</li>
-          <li>In the Spoonjoy app, look for “Send usage counts and crash reports” at the bottom of Settings. Turn it off and the app on that device stops sending them. If you don’t see it, your version can’t turn this off yet; the switch comes with an app update. {claim("Our servers still record the requests they handle, including sign-ins and AI features, and their own errors. Those records are linked to your account when we know it’s you.", { source: { file: "app/lib/api-v1.server.ts" }, verify: [{ fileLine: "app/lib/sign-in-outcome.server.ts", pattern: "spoonjoy\\.auth\\.sign_in_succeeded" }, { fileLine: "app/lib/api-v1.server.ts", pattern: "event: \"spoonjoy\\.api_v1\\.request\"" }] })}</li>
+          <li>In the Spoonjoy app, look for “Send usage counts and crash reports” at the bottom of Settings. Turn it off and the app on that device stops sending them. If you don’t see it, your version can’t turn this off yet; the switch comes with an app update. On the web, turn off “Send usage and error reports from this browser” at the bottom of account settings, and that browser stops. {claim("Our servers still record the requests they handle, including sign-ins and AI features, and their own errors. Those records are linked to your account when we know it’s you.", { source: { file: "app/lib/api-v1.server.ts" }, verify: [{ fileLine: "app/lib/sign-in-outcome.server.ts", pattern: "spoonjoy\\.auth\\.sign_in_succeeded" }, { fileLine: "app/lib/api-v1.server.ts", pattern: "event: \"spoonjoy\\.api_v1\\.request\"" }] })}</li>
           <li>Download your data or delete your account from account settings, or email us and we will help.</li>
         </ul>
       </ReadingSection>

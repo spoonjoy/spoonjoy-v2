@@ -5,7 +5,7 @@ import posthog from "posthog-js";
 import { PostHogProvider } from "@posthog/react";
 import { captureSafeClientEvent, postHogClientOptions, resolvePostHogConfig } from "~/lib/analytics";
 import { onActionReport } from "~/lib/ouro/action-reports";
-import { holdLinkContact } from "~/domains/platform";
+import { browserSendsUsageCounts, holdLinkContact } from "~/domains/platform";
 import { noteEarlyTyping } from "~/lib/kept-typing";
 
 // An invite's link can end in the invited person's email address after the #. Take it out of the address before
@@ -15,7 +15,7 @@ holdLinkContact();
 // Initialize PostHog on the client
 const posthogConfig = resolvePostHogConfig(import.meta.env);
 
-if (posthogConfig.enabled) {
+if (posthogConfig.enabled && browserSendsUsageCounts()) {
   posthog.init(posthogConfig.key, postHogClientOptions(posthogConfig.host));
   onActionReport((report) => captureSafeClientEvent(posthog, "spoonjoy.action", { ...report }));
 }

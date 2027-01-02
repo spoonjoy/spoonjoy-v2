@@ -117,6 +117,15 @@ describe("POST /csp-report", () => {
     expect(serialized).not.toContain("secret-referrer");
   });
 
+  it("captures nothing from a browser whose usage and error reports are turned off", async () => {
+    const report = JSON.stringify({ "csp-report": { "blocked-uri": "https://evil.example/inject.js" } });
+    const { args } = routeArgs(reportRequest(report));
+    args.request.headers.set("Cookie", "other=1; sj_usage_counts=off");
+
+    expect((await action(args)).status).toBe(204);
+    expect(captureEvent).not.toHaveBeenCalled();
+  });
+
   it("passes an opaque-origin document-uri (about:blank) through verbatim", async () => {
     const { args } = routeArgs(
       reportRequest(

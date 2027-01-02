@@ -30,6 +30,12 @@ Basic local development does not need analytics configuration. If `VITE_POSTHOG_
 
 Set `VITE_POSTHOG_DISABLED=true` when you need to verify a production-like environment while guaranteeing analytics and session recording stay off.
 
+## Turning It Off For A Browser
+
+The last row of account settings (`UsageCountsSwitch`) stops PostHog in that browser. Off is the cookie `sj_usage_counts=off` (`app/domains/platform/adapters/usage-counts.ts`), which holds no id and isn't tied to the account. With it set, `app/entry.client.tsx` never starts PostHog, and pages already open drop every event in `makeEventPrivate`. `/csp-report` drops the content-security reports the browser writes itself. Turned back on, a page where PostHog had already started resumes at once, and one opened while it was off resumes at its next load. The Worker sets the cookie again on every page it answers, for 400 days, so it lasts as long as the browser keeps visiting.
+
+The switch covers what the browser sends. The server still sends its own events and errors about the requests it handles. A self-hosted server doesn't show the switch, because its pages are built without PostHog.
+
 ## Lifecycle Events
 
 Current analytics events are intentionally limited to controlled product, API, OAuth, MCP, and developer-experience telemetry:

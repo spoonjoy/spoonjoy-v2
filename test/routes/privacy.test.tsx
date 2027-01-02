@@ -22,12 +22,13 @@ describe("Privacy route", () => {
     expect(screen.getByText(/share it for advertising/i)).toBeInTheDocument();
   });
 
-  it("says where the app's usage counts and crash reports turn off, and what the servers still record", async () => {
+  it("says where the app's and a browser's usage reports turn off, and what the servers still record", async () => {
     const Stub = createTestRoutesStub([{ path: "/privacy", Component: Privacy }]);
     render(<Stub initialEntries={["/privacy"]} />);
 
     const choice = await screen.findByText(/“Send usage counts and crash reports” at the bottom of Settings\. Turn it off/);
     expect(choice).toHaveTextContent(/If you don’t see it, your version can’t turn this off yet/);
+    expect(choice).toHaveTextContent(/On the web, turn off “Send usage and error reports from this browser” at the bottom of account settings/);
     expect(choice).toHaveTextContent(/Our servers still record the requests they handle, including sign-ins/);
   });
 

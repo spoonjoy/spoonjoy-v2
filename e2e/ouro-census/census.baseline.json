@@ -125,6 +125,10 @@
           "count": 1
         },
         {
+          "identity": "switch \"Send usage and error reports from this browser\" [switch/track] in main",
+          "count": 1
+        },
+        {
           "identity": "switch \"Someone cooks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
@@ -236,6 +240,10 @@
         },
         {
           "identity": "switch \"A fellow chef cooks a new recipe of their own\" [switch/track] in group \"What to notify me about\"",
+          "count": 1
+        },
+        {
+          "identity": "switch \"Send usage and error reports from this browser\" [switch/track] in main",
           "count": 1
         },
         {
@@ -4969,6 +4977,10 @@
           "count": 1
         },
         {
+          "identity": "switch \"Send usage and error reports from this browser\" [switch/track] in main",
+          "count": 1
+        },
+        {
           "identity": "textbox \"Name (optional)\" [text-field/input] in main",
           "count": 1
         },
@@ -5068,6 +5080,10 @@
         },
         {
           "identity": "radio \"Public\" [radio-group/circle] in main",
+          "count": 1
+        },
+        {
+          "identity": "switch \"Send usage and error reports from this browser\" [switch/track] in main",
           "count": 1
         },
         {

@@ -1,3 +1,5 @@
+import { browserSendsUsageCounts } from "~/domains/platform";
+
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
 const TRUE_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
@@ -129,9 +131,10 @@ function privateProperties(properties: Record<string, unknown>): Record<string, 
  * PostHog's `before_send`. PostHog adds details of its own to every event, such as where the visit began, and a query
  * can hold what a person typed into search. This cuts every address at its query or hash, also inside error messages,
  * drops searched words and page titles, and keeps PostHog from storing the visitor's IP address or place.
+ * Once counts are turned off for this browser, pages already open drop every event here.
  */
 export function makeEventPrivate<Event extends PostHogEvent>(event: Event | null): Event | null {
-  if (!event) return event;
+  if (!event || !browserSendsUsageCounts()) return null;
   const safe = {
     ...event,
     properties: { ...privateProperties(event.properties), $ip: "0.0.0.0", $geoip_disable: true },
