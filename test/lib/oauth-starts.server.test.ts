@@ -20,7 +20,7 @@ vi.mock("~/lib/env.server", async (importOriginal) => ({
 import { createUser } from "~/lib/auth.server";
 import { db } from "~/lib/db.server";
 import { handleAppleCallback, handleGitHubCallback, handleGoogleCallback, handleOidcCallback } from "~/lib/oauth-callback-route.server";
-import { assertCanStartOAuthLinking, COOKIE_HEADER_CHARACTERS, generateOAuthState, OAUTH_START_MS, redirectToProvider, resolveOAuthStartSessionData, type OAuthProvider } from "~/lib/oauth-route.server";
+import { assertCanStartOAuthLinking, commitOAuthStartSession, COOKIE_HEADER_CHARACTERS, generateOAuthState, OAUTH_START_MS, redirectToProvider, resolveOAuthStartSessionData, type OAuthProvider } from "~/lib/oauth-route.server";
 import { createUserSession, getUserId } from "~/lib/session.server";
 import { loader as appleReturnedByLink } from "~/routes/auth.apple.callback";
 import { cleanupDatabase } from "../helpers/cleanup";
@@ -179,13 +179,67 @@ describe("two tabs", () => {
 
 describe("a long address", () => {
   const long = (letter: string, length = 2_000) => `/oauth/authorize?state=${letter.repeat(length)}`;
+  const longest = { apple: 2_575, github: 2_574, google: 2_574, oidc: 2_576 };
 
-  it.each(PROVIDERS)("as long as could ever start %s still can, beside another", async (provider) => {
+  // 2,626 characters fitted with most random states and not with others, so signing in with these two sometimes ended on /recipes.
+  it.each(["github", "google"] as const)("that only some random states left room for never comes back from %s", async (provider) => {
+    const request = new Request(`https://spoonjoy.app/auth/${provider}`);
+    const destination = long("b", 2_626 - "/oauth/authorize?state=".length);
+    const destinations = new Set<string>();
+    for (let i = 0; i < 1_000; i++) {
+      const state = generateOAuthState();
+      const data = resolveOAuthStartSessionData(request, state, { codeVerifier: "v".repeat(43), nonce: "n".repeat(43) });
+      data.redirectTo = destination;
+      data.redirectUri = `https://spoonjoy.app/auth/${provider}/callback`;
+      const line = await commitOAuthStartSession(request, provider, data, env);
+      const name = line.slice(0, line.indexOf("="));
+      const stored = await createCookie(name, { secrets: [env.SESSION_SECRET] }).parse(line);
+      destinations.add(stored.redirectTo);
+    }
+    expect([...destinations]).toEqual(["/recipes"]);
+  }, 30_000);
+
+  it.each(PROVIDERS)("the longest address guaranteed to fit starts %s beside another", async (provider) => {
     const browser = new Browser();
     await browser.leaveFor(provider, { redirectTo: long("a") });
-    const longest = long("b", 2_626 - "/oauth/authorize?state=".length);
-    expect(await (await browser.leaveFor(provider, { redirectTo: longest })).finish()).toBe(longest);
+    const destination = long("b", longest[provider] - "/oauth/authorize?state=".length);
+    expect(await (await browser.leaveFor(provider, { redirectTo: destination })).finish()).toBe(destination);
+    const tooLong = long("b", longest[provider] + 1 - "/oauth/authorize?state=".length);
+    expect(await (await browser.leaveFor(provider, { redirectTo: tooLong })).finish()).toBe("/recipes");
   });
+
+  it.each(PROVIDERS)("the %s boundary holds for many random starts and a worst-case signature", async (provider) => {
+    for (const length of [longest[provider], longest[provider] + 1]) {
+      const destination = long("b", length - "/oauth/authorize?state=".length);
+      const request = new Request(`https://spoonjoy.app/auth/${provider}?${new URLSearchParams({ redirectTo: destination })}`);
+      for (let i = 0; i < 256; i++) {
+        const state = generateOAuthState();
+        const codeVerifier = generateOAuthState();
+        const nonce = generateOAuthState();
+        const data = resolveOAuthStartSessionData(request, state, { codeVerifier, nonce });
+        data.redirectUri = `https://spoonjoy.app/auth/${provider}/callback`;
+        const line = await commitOAuthStartSession(request, provider, data, env);
+        const name = line.slice(0, line.indexOf("="));
+        const stored = await createCookie(name, { secrets: [env.SESSION_SECRET] }).parse(line);
+        expect(line.length).toBeLessThanOrEqual(4096);
+        expect(stored.redirectTo).toBe(length === longest[provider] ? destination : "/recipes");
+        expect([stored.state, stored.codeVerifier, stored.nonce]).toEqual([state, codeVerifier, nonce]);
+      }
+
+      const state = "a".repeat(43);
+      const data = resolveOAuthStartSessionData(request, state, { codeVerifier: "a".repeat(43), nonce: "a".repeat(43) });
+      data.redirectUri = `https://spoonjoy.app/auth/${provider}/callback`;
+      const { failureRedirect: _failureRedirect, ...rest } = data;
+      const cookie = createCookie(`__oauth_${provider}_${state.slice(0, 12)}`, {
+        secrets: [env.SESSION_SECRET], sameSite: "none", path: "/", httpOnly: true, secure: true, maxAge: 30 * 24 * 60 * 60,
+      });
+      const line = await cookie.serialize({ ...rest, failure: "/login", failureKeepsDestination: true, startedAt: start.getTime() });
+      const end = line.indexOf(";");
+      const worstCaseLength = line.length - (end - line.lastIndexOf(".", end) - 1) + 127;
+      if (length === longest[provider]) expect(worstCaseLength).toBeLessThanOrEqual(4096);
+      else expect(worstCaseLength).toBeGreaterThan(4096);
+    }
+  }, 30_000);
 
   it.each(PROVIDERS)("can start %s twice at once, and both come back to theirs", async (provider) => {
     const browser = new Browser();
@@ -207,7 +261,7 @@ describe("a long address", () => {
     expect(await three.cancel()).toBe(login(long("c"), "access_denied"));
   });
 
-  it.each([["short", 20], ["ordinary", 40], ["long", 2_000], ["the longest", 2_600]])("%s, however many starts are left unfinished, leaves room in the Cookie header for the rest", async (_name, length) => {
+  it.each([["short", 20], ["ordinary", 40], ["long", 2_000], ["the longest", longest.github - "/oauth/authorize?state=".length]])("%s, however many starts are left unfinished, leaves room in the Cookie header for the rest", async (_name, length) => {
     const ana = await createUser(db, "ana@example.com", "ana_links", "testPassword123");
     const browser = new Browser();
     await browser.signIn(ana.id);

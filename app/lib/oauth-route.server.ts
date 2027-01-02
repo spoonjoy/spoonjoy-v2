@@ -328,9 +328,23 @@ export async function commitOAuthStartSession(
     { ...start, redirectTo: home, failureKeepsDestination: false },
     { ...start, redirectTo: home, failureKeepsDestination: false, failure: "/login", inviteToken: undefined },
   ];
-  let value = await cookie.serialize(start);
-  for (const less of shorter) if (value.length > COOKIE_CHARACTERS) value = await cookie.serialize(less);
-  return value;
+  const fits = async (candidate: StoredStart) => {
+    // Generated state, verifier and nonce use base64url characters. Normalize them so their random contents cannot
+    // change the decision; reserve the longest percent-encoded SHA-256 signature (42 escaped characters and one safe).
+    const normalize = (value: string | undefined) => value?.replace(/./g, "a");
+    const value = await cookie.serialize({
+      ...candidate,
+      state: normalize(candidate.state),
+      codeVerifier: normalize(candidate.codeVerifier),
+      nonce: normalize(candidate.nonce),
+    });
+    const end = value.indexOf(";");
+    const signatureLength = end - value.lastIndexOf(".", end) - 1;
+    return value.length - signatureLength + 127 <= COOKIE_CHARACTERS;
+  };
+  let chosen = start;
+  for (const less of shorter) if (!await fits(chosen)) chosen = less;
+  return cookie.serialize(chosen);
 }
 
 /** Sends the browser to the provider, remembering this start and as many of the latest others as there is room for. */
