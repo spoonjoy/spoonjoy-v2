@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { scheduleThemeColor, syncThemeColor } from "~/lib/ouro/theme-color";
+import { pageThemeColor, scheduleThemeColor, syncThemeColor } from "~/lib/ouro/theme-color";
 
 const root = document.documentElement;
 let added: Element[] = [];
@@ -196,6 +196,33 @@ describe("syncThemeColor", () => {
 });
 
 const flushFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+describe("pageThemeColor", () => {
+  it("keeps the page's colour first beside the theme's own until it is let go, and follows nothing after", async () => {
+    root.style.setProperty("--background", "#112233");
+    const fixed = addMeta({ name: "theme-color", content: "#fdfcf9" });
+    const bar = document.createElement("header");
+    bar.style.backgroundColor = "var(--background)";
+    document.body.append(bar);
+    added.push(bar);
+    const release = pageThemeColor(bar, undefined);
+    const own = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
+    expect(own.content).toBe("#112233");
+    root.style.setProperty("--background", "#445566");
+    await expect.poll(() => own.content).toBe("#445566");
+    own.content = "#000000";
+    expect(syncThemeColor()).toBe("#445566");
+    expect(own.content).toBe("#000000");
+    expect(own.getAttribute("media")).toBeNull();
+    expect(fixed.getAttribute("media")).toBe("not all");
+    expect(document.head.querySelectorAll('meta[name="theme-color"]')).toHaveLength(3);
+    release();
+    expect(own.isConnected).toBe(false);
+    root.style.setProperty("--background", "#778899");
+    await flushFrame();
+    expect(own.content).toBe("#000000");
+  });
+});
 
 describe("scheduleThemeColor", () => {
   it("syncs on the next animation frame and cancels when cleaned up", async () => {
