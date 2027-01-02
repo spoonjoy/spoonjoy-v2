@@ -332,7 +332,8 @@ describe("Cloudflare worker app", () => {
 
   it("renews a browser's choice to send no usage reports on pages and page data, and on nothing a shared cache keeps", async () => {
     const answer = async (headers: Record<string, string>, cookie: string | null, url = "https://spoonjoy.app/recipes") => {
-      requestHandler.mockResolvedValueOnce(new Response("page", { headers }));
+      // A text body would bring a Content-Type of its own.
+      requestHandler.mockResolvedValueOnce(new Response(new TextEncoder().encode("page"), { headers }));
       const response = await worker.fetch(
         new Request(url, { headers: cookie ? { Cookie: cookie } : {} }) as never,
         versionedEnvironment(),
