@@ -1,6 +1,6 @@
 export const COMPOSED_VERSION = "1";
 
-// Vendored from ourostack/ouro-ui-core v1.18.29: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, dist/composed/ouro-screen.mts, joined into one file by scripts/core-bundle.mts
+// Vendored from ourostack/ouro-ui-core v1.18.42: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, dist/composed/ouro-screen.mts, joined into one file by scripts/core-bundle.mts
 // with the imports between them taken out. Never edit it: run `node scripts/core-bundle.mts --update <tag>`.
 
 // COMPOSED_VERSION above is the version of Ouro's composed-UI tree. (No comment goes before the first statement:
@@ -3079,8 +3079,8 @@ export interface ScreenPart extends ComponentSpec {
   buttonsOnly?: readonly string[];
   /** Exactly one of its children is its content; every other is in one of its slots. */
   oneContent?: boolean;
-  /** The one part its content is made of, by name, for a place that can draw nothing else. */
-  contentOnly?: string;
+  /** The one part its content is made of, by name, or any of several, for a place that can draw nothing else. */
+  contentOnly?: string | readonly string[];
   /** Its `string` props that hold a colour of the app's own, as `#` and six hex digits. `fillColors` says what to draw on it. */
   colors?: readonly string[];
   /** Its other `string` props that a screen reader speaks, such as the name of a button the part draws itself. */
@@ -3094,6 +3094,7 @@ export const SCREEN_COMPONENTS: Readonly<Record<string, ScreenPart>> = Object.fr
     namedBy: "label",
     props: {
       label: { description: "The words on it, which are also its spoken name.", required: true, type: { kind: "string" } },
+      description: { description: "What a press does, when the label doesn't say, such as Send both friends a message right away. It is read after the name and never drawn, so a person who only sees the button doesn't get it: what everybody must know goes in words on the screen. Android reads it after \"Double-tap to\", so words that follow that read well everywhere.", type: { kind: "string" } },
       tone: { description: "The colour role, from the theme.", type: { kind: "enum", values: ["primary", "secondary", "destructive", "success", "warning"], default: "primary" } },
       variant: { description: "Visual weight: solid fills with the tone, soft tints, outline draws the edge, plain draws text only.", type: { kind: "enum", values: ["solid", "soft", "outline", "plain"], default: "solid" } },
       size: { description: "Height. Every size keeps a 44-point target on touch.", type: { kind: "enum", values: ["sm", "md", "lg"], default: "md" } },
@@ -3362,21 +3363,33 @@ export const SCREEN_COMPONENTS: Readonly<Record<string, ScreenPart>> = Object.fr
     },
   },
   "Screen.Page": {
-    description: "A whole screen: a bar with its title, and under it what it holds, which scrolls and can be refreshed. It is the root of its tree.",
+    description: "A whole screen: a bar with its title, under it what it holds, which scrolls and can be refreshed, and a footer that stays at the bottom. It is the root of its tree, a tab's page, or one of a Screen.TwoPages.",
     namedBy: "title",
+    slots: ["footer"],
     colors: ["fill"],
-    alsoSpoken: ["refreshLabel", "refreshingLabel"],
+    alsoSpoken: ["refreshLabel", "refreshingLabel", "moreLabel", "loadingMoreLabel"],
     props: {
       title: { description: "The page's name, in the bar.", required: true, type: { kind: "string" } },
+      hideTitle: { description: "The page has no bar, such as a step of an app's first run; the title still names it for assistive technology. What it holds may have one level 1 Heading. A page that is refreshable, or has a fill, has its bar.", type: { kind: "boolean", default: false } },
       fill: { description: "A colour of the app's own for the bar, such as #6b3f1d, the same in light and dark. The kit draws what is on it black or white, whichever reads better.", type: { kind: "string" } },
       layout: { description: "inset puts margins around the children and a gap between them; edge has neither, for rows that run from side to side.", type: { kind: "enum", values: ["inset", "edge"], default: "inset" } },
       refreshable: { description: "A person can ask for what's new, by pulling the page down or with the platform's other ways.", type: { kind: "boolean", default: false } },
       refreshing: { description: "What's new is on its way, whoever asked. The page can still be used, and can't be refreshed again.", type: { kind: "boolean", default: false } },
       refreshLabel: { description: "The name of the button or action that refreshes, when Refresh isn't right.", type: { kind: "string" } },
       refreshingLabel: { description: "What assistive technology says while it refreshes, when Refreshing isn't right.", type: { kind: "string" } },
-      children: { description: "What it holds, from the top down, laid out as in a vertical Stack. A Heading in it is level 2 or 3, because the title is level 1.", type: { kind: "children" } },
+      more: { description: "Whether there is more to add after what it holds. near asks when a person comes near the end, press waits for them to press the button there, as after one that failed, and loading says it is on its way.", type: { kind: "enum", values: ["none", "near", "press", "loading"], default: "none" } },
+      moreLabel: { description: "The words on the button at the end, when Show more isn't right.", type: { kind: "string" } },
+      loadingMoreLabel: { description: "What assistive technology says while more is on its way, when Loading more isn't right.", type: { kind: "string" } },
+      show: { description: "The id of something in it to bring into view and point out, such as what a notification was about. Leave it out again after shown.", type: { kind: "string" } },
+      fadesIn: { description: "It fades in over the page before when it becomes the root in place of one with another id, such as an app's tabs after its first run. Left out, the change is as the platform does it. Only for the root.", type: { kind: "boolean", default: false } },
+      footer: { description: "The ids of the children that stay at the bottom while the rest scrolls, from the top down, such as the page's main button and a short line. Each is a Screen.Button or a Text. They sit at the bottom when everything fits too, so nothing above moves them. When they would leave too little room for the rest, as very large text or the keyboard can, they come after it and scroll with it.", type: { kind: "strings" } },
+      children: { description: "Its footer, and what it holds, from the top down, laid out as in a vertical Stack. A Heading in it is level 2 or 3, because the title is level 1, unless hideTitle is on.", type: { kind: "children" } },
     },
-    events: { refresh: { description: "A person asked for what's new." } },
+    events: {
+      refresh: { description: "A person asked for what's new." },
+      more: { description: "A person came near the end, or pressed the button there. Add what comes next, or say with more that there is none." },
+      shown: { description: "The kit is done with what show names: it is in view and marked, or the person scrolled elsewhere first.", value: { part: { description: "The id it was given in show.", type: "string" } } },
+    },
   },
   "Screen.TabView": {
     description: "An app's main pages, one at a time, with the platform's own tabs to go between them. It is the root of its tree.",
@@ -3387,6 +3400,7 @@ export const SCREEN_COMPONENTS: Readonly<Record<string, ScreenPart>> = Object.fr
       label: { description: "What the tabs are for, such as Main. It is only spoken, so it needs no @label.", required: true, type: { kind: "string" } },
       current: { description: "The id of the tab that is showing.", required: true, type: { kind: "string" } },
       loadingLabel: { description: "What assistive technology says while an empty page waits for the app, when Loading isn't right.", type: { kind: "string" } },
+      fadesIn: { description: "It fades in over the page before when it becomes the root in place of one with another id, such as an app's tabs after its first run. Left out, the change is as the platform does it. Only for the root.", type: { kind: "boolean", default: false } },
       children: { description: "Its two to five tabs, in order.", type: { kind: "children" } },
     },
     events: { select: { description: "A person chose another tab. The kit has shown it already.", value: { tab: { description: "The id of the tab they chose.", type: "string", names: "children" } } } },
@@ -3394,11 +3408,21 @@ export const SCREEN_COMPONENTS: Readonly<Record<string, ScreenPart>> = Object.fr
   "Screen.Tab": {
     description: "One of an app's main pages in a Screen.TabView: a symbol over a short word, and the page it shows.",
     namedBy: "label",
-    contentOnly: "Screen.Page",
+    contentOnly: ["Screen.Page", "Screen.TwoPages"],
     props: {
       label: { description: "The word under the symbol, which is also its spoken name. One short word, such as Feed.", required: true, type: { kind: "string" } },
       icon: { description: "What the symbol means. Each platform draws its own for it.", type: { kind: "enum", values: ["home", "search", "chat", "people", "person", "settings", "list", "calendar", "heart", "bell", "target", "add", "book", "photo", "map", "cart"], default: "list" } },
-      children: { description: "Its page. Only the current tab needs one: leave it out of the others to send less.", type: { kind: "children" } },
+      children: { description: "Its page, or a Screen.TwoPages. Only the current tab needs one: leave it out of the others to send less.", type: { kind: "children" } },
+    },
+  },
+  "Screen.TwoPages": {
+    description: "Two pages, side by side or above and below a fold where there is room for both, and the main one alone where there isn't. The device decides, and the app isn't told. It is the root of its tree, or what a tab shows.",
+    contentOnly: "Screen.Page",
+    props: {
+      main: { description: "The id of the page that shows when there is room for one. A screen reader and the keyboard reach it first.", required: true, type: { kind: "string" } },
+      top: { description: "The id of the page that goes above a fold, when it isn't the first. Name the page a person is writing on, so the keyboard covers the other one.", type: { kind: "string" } },
+      fadesIn: { description: "It fades in over the page before when it becomes the root in place of one with another id, such as an app's tabs after its first run. Left out, the change is as the platform does it. Only for the root.", type: { kind: "boolean", default: false } },
+      children: { description: "Its two pages. The first is at the start of a wide window, and on top when top is left out.", type: { kind: "children" } },
     },
   },
 });
@@ -3441,8 +3465,9 @@ export function screenPartProblems(parts: unknown): string[] {
     if (spec.oneContent === true && !Array.isArray(spec.slots)) problems.push(`${at}: oneContent is for a part with slots.`);
     if (spec.contentOnly !== undefined) {
       const only = spec.contentOnly;
-      const known = typeof only === "string" && (own(SCREEN_COMPONENTS, only) ?? own(parts, only)) !== undefined;
-      if (!known || kindOf("children") !== "children") problems.push(`${at}: contentOnly is the name of a screen part, one of core's or the app's own, such as Screen.Button, and it has a children prop.`);
+      const names: unknown[] = Array.isArray(only) ? only : [only];
+      const known = names.length > 0 && names.every((name) => typeof name === "string" && (own(SCREEN_COMPONENTS, name) ?? own(parts, name)) !== undefined);
+      if (!known || kindOf("children") !== "children") problems.push(`${at}: contentOnly is the name of a screen part, or a list of them, core's or the app's own, such as Screen.Button, and it has a children prop.`);
     }
     if (spec.colors !== undefined && !(Array.isArray(spec.colors) && spec.colors.every((s) => kindOf(s) === "string" && s !== spec.namedBy && !(Array.isArray(spec.slots) && spec.slots.includes(s))))) problems.push(`${at}: colors lists string props that are neither namedBy nor a slot.`);
     if (spec.alsoSpoken !== undefined && !(Array.isArray(spec.alsoSpoken) && spec.alsoSpoken.every((s) => kindOf(s) === "string" && s !== spec.namedBy && !(Array.isArray(spec.slots) && spec.slots.includes(s))))) problems.push(`${at}: alsoSpoken lists string props that are neither namedBy nor a slot.`);
@@ -3506,6 +3531,17 @@ function firstUsable(catalog: ScreenCatalog, node: unknown): string | undefined 
   return undefined;
 }
 
+/** Whether the node with this id is here and always drawn: outside what shows over the page, a swipe's buttons and what a ring opens. */
+function scrollsWith(catalog: ScreenCatalog, node: unknown, id: string): boolean {
+  if (!isNode(node)) return false;
+  const part = own(catalog.components, node.component);
+  if (part?.covers || part?.floats) return false;
+  if (node.id === id) return true;
+  if (node.component === "Screen.ReactionRing") return false;
+  const hidden = (part?.buttonsOnly ?? []).flatMap((slot) => own(node.props, slot));
+  return node.children.some((c) => isNode(c) && !hidden.includes(c.id) && scrollsWith(catalog, c, id));
+}
+
 /**
  * Every problem in a screen's tree: what `validateTree` finds, an id used twice, and a part without a well-formed name.
  * An empty list means it renders.
@@ -3516,21 +3552,47 @@ export function screenTreeProblems(catalog: ScreenCatalog, tree: unknown): TreeP
   // validateTree has said so; the walk below would exhaust the stack.
   if (tooNestedAt(tree) !== undefined) return problems;
   const seen = new Set<string>();
-  const visit = (n: unknown, at: string, parent?: string): void => {
+  /** The level 1 heading of each page that hides its title, by the page's place. */
+  const headed = new Set<string>();
+  // `bare` is the place of the page n is in, if that hides its title, or null inside something that covers such a page.
+  const visit = (n: unknown, at: string, parent?: string, bare?: string | null): void => {
     // validateTree has said what is wrong with one that isn't a node.
     if (!isObj(n) || typeof n.id !== "string" || typeof n.component !== "string" || !isObj(n.props) || !Array.isArray(n.children)) return;
     if (seen.has(n.id)) problems.push({ path: `${at}/id`, message: `${JSON.stringify(n.id)} is another node's id. Fix: give each its own, and never one that meant something else.` });
     seen.add(n.id);
     const part = own(catalog.components, n.component);
     // It fills the window and scrolls, so inside anything else it would have no height.
-    if (n.component === "Screen.Page" && at !== "" && parent !== "Screen.Tab") problems.push({ path: `${at}/component`, message: "Screen.Page is a whole screen, so it holds the others. Fix: make it the root, or a tab's page." });
+    if (n.component === "Screen.Page" && at !== "" && parent !== "Screen.Tab" && parent !== "Screen.TwoPages") problems.push({ path: `${at}/component`, message: "Screen.Page is a whole screen, so it holds the others. Fix: make it the root, a tab's page, or one of a Screen.TwoPages." });
+    if (n.component === "Screen.TwoPages" && at !== "" && parent !== "Screen.Tab") problems.push({ path: `${at}/component`, message: "Screen.TwoPages fills the window, so it holds the others. Fix: make it the root, or what a tab shows." });
     if (n.component === "Screen.TabView" && at !== "") problems.push({ path: `${at}/component`, message: "Screen.TabView is an app's whole window, so it holds the others. Fix: make it the root." });
     if (n.component === "Screen.Tab" && parent !== "Screen.TabView") problems.push({ path: `${at}/component`, message: "Screen.Tab is one tab of a Screen.TabView. Fix: put it in one." });
     // It floats over the window, so inside another part it would read as that part's: a row of a list, or part of a question.
     if (n.component === "Screen.Toast" && parent !== "Screen.Page") problems.push({ path: `${at}/component`, message: "Screen.Toast shows over the whole window. Fix: put it in the Screen.Page itself, beside what the page holds." });
+    // A tab's page comes as the platform's tabs do it, and one of two pages comes with the other.
+    if (at !== "" && ["Screen.Page", "Screen.TwoPages"].includes(n.component) && n.props.fadesIn === true) problems.push({ path: `${at}/props/fadesIn`, message: "fadesIn is for a screen's root, which takes the place of the page before. Fix: set it on the root, or leave it out." });
+    const show = n.component === "Screen.Page" ? own(n.props, "show") : undefined;
+    if (typeof show === "string" && !n.children.some((c) => scrollsWith(catalog, c, show))) problems.push({ path: `${at}/props/show`, message: `show names ${JSON.stringify(show)}, which isn't something this page always shows. Fix: name something in it, outside any sheet, question, toast, swipe or ring, or leave it out.` });
     if (n.component === "Screen.TabView") problems.push(...tabProblems(n.children, n.props.current, at));
-    if (n.component === "Screen.Tab" && n.children.length > 1) problems.push({ path: `${at}/children`, message: `Screen.Tab shows one page, and this has ${n.children.length}. Fix: give it one.` });
-    if (n.component === "Heading" && n.props.level === 1 && isObj(tree) && (tree.component === "Screen.Page" || tree.component === "Screen.TabView")) problems.push({ path: `${at}/props/level`, message: "The page's title is its one level 1 heading. Fix: use level 2 or 3." });
+    if (n.component === "Screen.TwoPages") problems.push(...twoPagesProblems(n.children, n.props, at));
+    if (n.component === "Screen.Tab" && n.children.length > 1) problems.push({ path: `${at}/children`, message: `Screen.Tab shows one page, and this has ${n.children.length}. Fix: give it one, or put two in a Screen.TwoPages.` });
+    if (n.component === "Screen.Page") {
+      bare = n.props.hideTitle === true ? at : undefined;
+      // The bar holds the refresh button, which is the only way to refresh without touch on some platforms.
+      if (bare !== undefined) for (const [key, why] of [["refreshable", "the refresh button is in the bar"], ["fill", "fill colours the bar"]] as const) {
+        if (own(n.props, key) !== undefined && n.props[key] !== false) problems.push({ path: `${at}/props/${key}`, message: `hideTitle leaves out the bar, and ${why}. Fix: leave out one of them.` });
+      }
+      const footer = own(n.props, "footer");
+      if (Array.isArray(footer)) for (const c of n.children) {
+        if (isObj(c) && footer.includes(c.id) && c.component !== "Screen.Button" && c.component !== "Text") problems.push({ path: `${at}/props/footer`, message: `footer holds buttons and short lines, and ${JSON.stringify(c.id)} is a ${c.component}. Fix: make it a Screen.Button or a Text, or leave it out here.` });
+      }
+    }
+    if (bare !== undefined && part?.covers) bare = null;
+    if (n.component === "Heading" && n.props.level === 1 && isObj(tree) && ["Screen.Page", "Screen.TabView", "Screen.TwoPages"].includes(tree.component as string)) {
+      if (bare === null) problems.push({ path: `${at}/props/level`, message: "What covers the page has a title of its own. Fix: use level 2 or 3." });
+      else if (bare === undefined) problems.push({ path: `${at}/props/level`, message: "The page's title is its one level 1 heading. Fix: use level 2 or 3." });
+      else if (headed.has(bare)) problems.push({ path: `${at}/props/level`, message: "The page has a level 1 heading already. Fix: use level 2 or 3." });
+      else headed.add(bare);
+    }
     if (part?.namedBy !== undefined) {
       const words = own(n.props, part.namedBy);
       const label = own(n.props, "@label");
@@ -3577,15 +3639,16 @@ export function screenTreeProblems(catalog: ScreenCatalog, tree: unknown): TreeP
       const rest = ids.filter((id) => !placed.has(id)).length;
       if (rest !== 1) problems.push({ path: `${at}/children`, message: `${n.component} holds one child besides those ${part.slots!.join(" and ")} name, and this has ${rest}. Fix: give it one, and name each of the others in its place.` });
     }
-    if (part?.contentOnly !== undefined) for (const [i, c] of n.children.entries()) {
-      if (isObj(c) && typeof c.id === "string" && !placed.has(c.id) && c.component !== part.contentOnly) problems.push({ path: `${at}/children/${i}`, message: `${n.component} is made of ${part.contentOnly}, and ${JSON.stringify(c.id)} isn't one. Fix: make it one${part.slots?.length ? `, or name it in ${part.slots.join(" or ")}` : ""}.` });
+    const only = part?.contentOnly === undefined ? [] : [part.contentOnly].flat();
+    if (only.length) for (const [i, c] of n.children.entries()) {
+      if (isObj(c) && typeof c.id === "string" && !placed.has(c.id) && !only.includes(c.component as string)) problems.push({ path: `${at}/children/${i}`, message: `${n.component} is made of ${only.join(" or ")}, and ${JSON.stringify(c.id)} isn't one. Fix: make it one${part!.slots?.length ? `, or name it in ${part!.slots.join(" or ")}` : ""}.` });
     }
     // An event names one of these, so each is there once, as a child's id is.
     for (const e of Object.values(part?.events ?? {})) for (const f of Object.values(e.value ?? {})) {
       const list = f.names === undefined || f.names === "children" ? undefined : own(n.props, f.names);
       if (Array.isArray(list) && new Set(list).size !== list.length && !problems.some((p) => p.path === `${at}/props/${f.names}`)) problems.push({ path: `${at}/props/${f.names}`, message: `${f.names} holds the same id twice. Fix: give each its own.` });
     }
-    n.children.forEach((c, i) => visit(c, `${at}/children/${i}`, n.component as string));
+    n.children.forEach((c, i) => visit(c, `${at}/children/${i}`, n.component as string, bare));
   };
   visit(tree, "");
   return problems;
@@ -3600,6 +3663,155 @@ function tabProblems(tabs: readonly unknown[], current: unknown, at: string): Tr
   if (!isObj(tab)) problems.push({ path: `${at}/props/current`, message: `current names ${JSON.stringify(current)}, which isn't one of its tabs. Fix: name one of them.` });
   else if (tab.component === "Screen.Tab" && Array.isArray(tab.children) && tab.children.length === 0) problems.push({ path: `${at}/children/${i}/children`, message: `${JSON.stringify(current)} is the tab that is showing, and it has no page. Fix: give it one.` });
   return problems;
+}
+
+function twoPagesProblems(pages: readonly unknown[], props: Record<string, unknown>, at: string): TreeProblem[] {
+  const problems: TreeProblem[] = [];
+  if (pages.length !== 2) problems.push({ path: `${at}/children`, message: `Screen.TwoPages holds two pages, and this has ${pages.length}. Fix: ${pages.length < 2 ? "add one, or use a Screen.Page on its own" : "leave out the others"}.` });
+  for (const key of ["main", "top"]) {
+    const id = own(props, key);
+    if (typeof id === "string" && !pages.some((p) => isObj(p) && p.id === id)) problems.push({ path: `${at}/props/${key}`, message: `${key} names ${JSON.stringify(id)}, which isn't one of its pages. Fix: name one of them.` });
+  }
+  return problems;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Two pages
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What a Screen.TwoPages has to fill, in points, with no on-screen keyboard up: a keyboard never changes which pages show. */
+export interface PagesRoom {
+  width: number;
+  height: number;
+  /**
+   * In a tab, how wide a column the tabs take at the start of a window this size, when they have one there. Give the
+   * whole window as the room. The column shows when every place starts beside it; otherwise a page is on each side of a
+   * fold, and the tabs go in one of those pages. Deciding both at once keeps one from moving the other back and forth.
+   */
+  tabs?: number;
+  /** The fold, when it crosses the room. */
+  fold?: {
+    /** upright runs up and down, like a book's spine; across runs from side to side, like a laptop's hinge. */
+    runs: "upright" | "across";
+    /** Where it begins and ends: from the start side for an upright one, which is the right in a right-to-left language, and from the top for one across. The same number twice when it has no width. */
+    from: number;
+    to: number;
+    /** Half folded, as the platform says it, rather than lying flat. */
+    bent: boolean;
+  };
+}
+
+/** Where a page goes, in points from the room's top and its start side. */
+export interface PagePlace {
+  page: string;
+  start: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The narrowest or shortest either of two pages may be. */
+const LEAST_PAGE = 260;
+/** Nothing is drawn this near the middle of a fold, on either side. */
+const FOLD_MARGIN = 24;
+/** Two pages fit side by side from here with no upright fold: the width is the one a TabView's tabs move at, and the height leaves out a phone on its side. */
+const WIDE = 768;
+const TALL = 480;
+/** A flat fold across something narrower is a phone's, which lies open all day. */
+const FLAT_FOLD_WIDE = 600;
+
+/** The pages of a Screen.TwoPages that show, and where, in the order a person reads them: the main one first. */
+export function twoPagesLayout(pages: { first: string; second: string; main: string; top?: string }, room: PagesRoom): PagePlace[] {
+  const { width, height, tabs = 0 } = room;
+  const places = ((): PagePlace[] => {
+    const one = [{ page: pages.main, start: tabs, top: 0, width: width - tabs, height }];
+    const upright = room.fold?.runs === "upright";
+    const length = upright ? width : height;
+    const fold = room.fold && room.fold.from > 0 && room.fold.to < length ? room.fold : undefined;
+    if (fold && (upright || fold.bent || width < WIDE)) {
+      const middle = (fold.from + fold.to) / 2;
+      const before = Math.min(fold.from, middle - FOLD_MARGIN);
+      const after = Math.max(fold.to, middle + FOLD_MARGIN);
+      if (before < LEAST_PAGE || length - after < LEAST_PAGE) return one;
+      if (upright) return [{ page: pages.first, start: 0, top: 0, width: before, height }, { page: pages.second, start: after, top: 0, width: width - after, height }];
+      if (!fold.bent && width < FLAT_FOLD_WIDE) return one;
+      const upper = pages.top ?? pages.first;
+      return [{ page: upper, start: 0, top: 0, width, height: before }, { page: upper === pages.first ? pages.second : pages.first, start: 0, top: after, width, height: height - after }];
+    }
+    if (width < WIDE || height < TALL) return one;
+    const half = (width - tabs) / 2;
+    if (half < LEAST_PAGE) return one;
+    return [{ page: pages.first, start: tabs, top: 0, width: half, height }, { page: pages.second, start: tabs + half, top: 0, width: half, height }];
+  })();
+  return places[0]!.page === pages.main ? places : places.reverse();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A page's footer
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What a Screen.Page with a footer has to fill, and how tall its parts are at the person's text size, in points. */
+export interface FooterRoom {
+  /** The page's own height; in a tab, down to the tabs. */
+  height: number;
+  /** How much of that the on-screen keyboard covers, from the bottom; 0 when it is away, or floats. */
+  keyboard: number;
+  /** What the page keeps clear at its top: the bar with the space behind the clock, or that space alone without a bar. */
+  top: number;
+  /** All it holds but the footer, with its margins and the button for more. */
+  content: number;
+  /** The footer with its margins, and with the space the home bar needs while the keyboard is away. */
+  footer: number;
+}
+
+export interface FooterPlace {
+  /** The footer stays where it is while the rest scrolls. Otherwise it comes after the rest and scrolls with it. */
+  stays: boolean;
+  /** Where the footer's top is, from the page's top, before anything is scrolled. */
+  from: number;
+  /** How far the page scrolls: enough for the last thing to come clear of the footer, and no more. */
+  scrolls: number;
+}
+
+/**
+ * Where a page's footer goes. It stays while at least half of the height the keyboard leaves is free for the rest. The page
+ * scrolls equally far either way, so a keyboard that comes or goes never changes how far down somebody can be.
+ */
+export function pageFooterPlace(room: FooterRoom): FooterPlace {
+  const { top, content, footer } = room;
+  const height = room.height - room.keyboard;
+  const stays = 2 * (height - top - footer) >= height;
+  const bottom = height - footer;
+  return { stays, from: stays ? bottom : Math.max(bottom, top + content), scrolls: Math.max(0, top + content - bottom) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// From one page to the next
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The roots that are drawn, by id. Each is a whole screen: a page, an app's tabs or two pages. */
+export interface ScreenPages {
+  /**
+   * From the back to the front. During a fade `current` goes to full and each one in front of it goes to clear, both from
+   * where they are now, and each one behind it stays as it is. The one at the back is always full.
+   */
+  pages: readonly string[];
+  /** The only one a person can use, and the only one a screen reader or the keyboard finds. */
+  current: string;
+}
+
+/**
+ * The pages to draw once `root` is the newest tree. `showing` is what was drawn until now, left out for an app's first
+ * tree. Call it again with the same root when a person turns reduced motion on. Once every page has got to where it was
+ * going, the fade is over and only `current` is drawn.
+ */
+export function screenPages(showing: ScreenPages | undefined, root: ComposedNode, reducedMotion = false): ScreenPages {
+  const current = root.id;
+  const alone = { pages: [current], current };
+  if (!showing || reducedMotion) return alone;
+  if (current === showing.current) return showing;
+  if (root.props.fadesIn !== true) return alone;
+  return { pages: showing.pages.includes(current) ? showing.pages : [...showing.pages, current], current };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3763,12 +3975,16 @@ export function screenEventProblems(catalog: ScreenCatalog, tree: ComposedNode, 
     if (node.component === "Screen.Toast" && event.event === "action" && node.props.actionLabel === undefined) return no("/id", `${JSON.stringify(event.id)} has no button.`);
     if (node.component === "Screen.EmojiPicker" && event.event === "pickPicture" && node.props.pictures !== true) return no("/id", `${JSON.stringify(event.id)} doesn't take pictures.`);
     if (node.component === "Screen.Item" && node.props.pressable !== true) return no("/id", `${JSON.stringify(event.id)} isn't pressable.`);
-    if (node.component === "Screen.Page" && node.props.refreshable !== true) return no("/id", `${JSON.stringify(event.id)} isn't refreshable.`);
-    if (node.component === "Screen.Page" && node.props.refreshing === true) return no("/id", `${JSON.stringify(event.id)} is refreshing.`);
+    if (node.component === "Screen.Page" && event.event === "refresh" && node.props.refreshable !== true) return no("/id", `${JSON.stringify(event.id)} isn't refreshable.`);
+    if (node.component === "Screen.Page" && event.event === "refresh" && node.props.refreshing === true) return no("/id", `${JSON.stringify(event.id)} is refreshing.`);
+    if (node.component === "Screen.Page" && event.event === "more" && node.props.more === "loading") return no("/id", `${JSON.stringify(event.id)} is loading more.`);
+    if (node.component === "Screen.Page" && event.event === "more" && node.props.more !== "near" && node.props.more !== "press") return no("/id", `${JSON.stringify(event.id)} has no more to load.`);
     const cover = topCover(catalog, tree);
     // Tabs that were free when the person chose one stay chosen, though a sheet has opened on the page they left.
     const wasFree = node.component === "Screen.TabView" && topCover(catalog, drawn) === undefined;
-    if (cover && !path.includes(cover) && !wasFree && !part!.floats) return no("/id", `${JSON.stringify(event.id)} is behind ${JSON.stringify(cover.id)}.`);
+    // The kit reports it; nobody pressed anything. Refused, the app would keep asking for what the person has seen.
+    const reports = node.component === "Screen.Page" && event.event === "shown";
+    if (cover && !path.includes(cover) && !wasFree && !part!.floats && !reports) return no("/id", `${JSON.stringify(event.id)} is behind ${JSON.stringify(cover.id)}.`);
     const isExact = (n: ComposedNode): boolean => own(catalog.components, n.component)?.exact === true || n.props.exact === true;
     const before = pathTo(drawn, event.id);
     if (before.at(-1)?.component !== node.component) return no("/id", `${JSON.stringify(event.id)} wasn't on the screen the person acted on.`);
@@ -3788,6 +4004,8 @@ export function screenEventProblems(catalog: ScreenCatalog, tree: ComposedNode, 
     const fault = fieldFault(field, node, own(value, key));
     if (fault) return no(`/value/${key}`, `${key} ${fault}`);
   }
+  // A late one must not put away what the app has asked for since.
+  if (node.component === "Screen.Page" && event.event === "shown" && value.part !== node.props.show) return no("/value/part", `part names ${JSON.stringify(value.part)}, which isn't what show names now.`);
   if (isTyping(part, event.event) && !EDIT.test(String(value.edit))) return no("/value/edit", "edit is a whole number from 0, of up to 15 digits.");
   if (node.component === "Screen.OtpField" && !CODE.test(value.text as string)) return no("/value/text", "text is up to six digits, 0 to 9.");
   return [];
