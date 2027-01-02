@@ -146,7 +146,7 @@ export default function Privacy() {
           <li>Update your profile and content at any time.</li>
           <li>Revoke API tokens and connector access from account settings.</li>
           <li>Turn notifications off at any time.</li>
-          <li>In the Spoonjoy app, turn off “Send usage counts and crash reports” at the bottom of Settings, and that device stops sending them. {claim("Our servers still record the requests they handle, including sign-ins and AI features, and their own errors. Those records are linked to your account when we know it’s you.", { source: { file: "app/lib/api-v1.server.ts" }, verify: [{ fileLine: "app/lib/sign-in-outcome.server.ts", pattern: "spoonjoy\\.auth\\.sign_in_succeeded" }, { fileLine: "app/lib/api-v1.server.ts", pattern: "event: \"spoonjoy\\.api_v1\\.request\"" }] })}</li>
+          <li>If your version of the Spoonjoy app has “Send usage counts and crash reports” at the bottom of Settings, turn it off and that device stops sending them. Earlier versions don’t have this switch. {claim("Our servers still record the requests they handle, including sign-ins and AI features, and their own errors. Those records are linked to your account when we know it’s you.", { source: { file: "app/lib/api-v1.server.ts" }, verify: [{ fileLine: "app/lib/sign-in-outcome.server.ts", pattern: "spoonjoy\\.auth\\.sign_in_succeeded" }, { fileLine: "app/lib/api-v1.server.ts", pattern: "event: \"spoonjoy\\.api_v1\\.request\"" }] })}</li>
           <li>Download your data or delete your account from account settings, or email us and we will help.</li>
         </ul>
       </ReadingSection>
