@@ -26,7 +26,8 @@ describe("Privacy route", () => {
     const Stub = createTestRoutesStub([{ path: "/privacy", Component: Privacy }]);
     render(<Stub initialEntries={["/privacy"]} />);
 
-    const choice = await screen.findByText(/turn off “Send usage counts and crash reports” at the bottom of Settings/);
+    const choice = await screen.findByText(/“Send usage counts and crash reports” at the bottom of Settings, turn it off/);
+    expect(choice).toHaveTextContent(/Earlier versions don’t have this switch/);
     expect(choice).toHaveTextContent(/Our servers still record the requests they handle, including sign-ins/);
   });
 
