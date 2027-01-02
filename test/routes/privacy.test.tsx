@@ -22,6 +22,14 @@ describe("Privacy route", () => {
     expect(screen.getByText(/share it for advertising/i)).toBeInTheDocument();
   });
 
+  it("says where the app's usage counts and crash reports turn off, and what the servers still count", async () => {
+    const Stub = createTestRoutesStub([{ path: "/privacy", Component: Privacy }]);
+    render(<Stub initialEntries={["/privacy"]} />);
+
+    const choice = await screen.findByText(/turn off “Send usage counts and crash reports” at the bottom of Settings/);
+    expect(choice).toHaveTextContent(/Our servers still count the requests they answer/);
+  });
+
   it("names the AI processors, says which recipes others can see, and explains export and deletion", async () => {
     const Stub = createTestRoutesStub([{ path: "/privacy", Component: Privacy }]);
     render(<Stub initialEntries={["/privacy"]} />);

@@ -146,6 +146,7 @@ export default function Privacy() {
           <li>Update your profile and content at any time.</li>
           <li>Revoke API tokens and connector access from account settings.</li>
           <li>Turn notifications off at any time.</li>
+          <li>In the Spoonjoy app, turn off “Send usage counts and crash reports” at the bottom of Settings, and that device stops sending them. {claim("Our servers still count the requests they answer and record their own errors.", { source: { file: "app/lib/api-v1.server.ts" }, verify: [{ fileLine: "app/lib/api-v1.server.ts", pattern: "event: \"spoonjoy\\.api_v1\\.request\"" }] })}</li>
           <li>Download your data or delete your account from account settings, or email us and we will help.</li>
         </ul>
       </ReadingSection>
