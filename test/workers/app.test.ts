@@ -330,6 +330,28 @@ describe("Cloudflare worker app", () => {
     expect(mcpPostRoute).not.toHaveBeenCalled();
   });
 
+  it("renews a browser's choice to send no usage reports on pages and page data, and on nothing a shared cache keeps", async () => {
+    const answer = async (headers: Record<string, string>, cookie: string | null, url = "https://spoonjoy.app/recipes") => {
+      requestHandler.mockResolvedValueOnce(new Response("page", { headers }));
+      const response = await worker.fetch(
+        new Request(url, { headers: cookie ? { Cookie: cookie } : {} }) as never,
+        versionedEnvironment(),
+        { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as never,
+      );
+      return response.headers.get("Set-Cookie");
+    };
+    const off = "a=1; sj_usage_counts=off";
+    const renewed = "sj_usage_counts=off; Path=/; Max-Age=34560000; SameSite=Lax";
+
+    expect(await answer({ "Content-Type": "text/html; charset=utf-8" }, off)).toBe(`${renewed}; Secure`);
+    expect(await answer({ "Content-Type": "text/x-script" }, off)).toBe(`${renewed}; Secure`);
+    expect(await answer({ "Content-Type": "text/html" }, off, "http://localhost:5173/recipes")).toBe(renewed);
+    expect(await answer({ "Content-Type": "text/html" }, null)).toBeNull();
+    expect(await answer({ "Content-Type": "application/json" }, off)).toBeNull();
+    expect(await answer({}, off)).toBeNull();
+    expect(await answer({ "Content-Type": "text/html", "Cache-Control": "public, max-age=60" }, off)).toBeNull();
+  });
+
   it("tells the routes which time zone the request's network is in", async () => {
     requestHandler.mockClear();
     const request = Object.assign(new Request("https://spoonjoy.app/plan"), { cf: { timezone: "America/Los_Angeles" } });

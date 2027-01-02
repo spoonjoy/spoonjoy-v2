@@ -31,6 +31,7 @@ import { NotificationsSection } from "~/components/notifications-section";
 import { AddPasskeyButton } from "~/components/auth/AddPasskeyButton";
 import { ProfilePhotoField } from "~/components/account/ProfilePhotoField";
 import { AccountDataSection } from "~/components/account/AccountDataSection";
+import { UsageCountsSwitch } from "~/components/account/UsageCountsSwitch";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { LogOutButton } from "~/components/navigation/log-out-button";
@@ -38,6 +39,7 @@ import { BlockedChefsSection, type BlockedChefRow } from "~/components/moderatio
 import { useSectionFocus } from "~/hooks/use-section-focus";
 import { listBlockedChefs } from "~/lib/moderation.server";
 import { getRequestDb } from "~/lib/route-platform.server";
+import { usageCountsOnIn } from "~/domains/platform";
 import { tellSenderOutcome } from "~/domains/community-and-federation";
 import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisibilityDefaultSection";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
@@ -102,6 +104,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     // A self-hosted server's admin gets a way to its settings (app/routes/account.server-settings.tsx).
     viewerId: settings.user.id,
     serverAdmin: isSelfHosted(env) && (await isServerAdmin(await getRequestDb(context), env, settings.user.id)),
+    // Null on a self-hosted server, whose pages are built without usage counts.
+    usageCountsOn: isSelfHosted(env) ? null : usageCountsOnIn(request.headers.get("Cookie")),
   };
 }
 
@@ -181,11 +185,12 @@ const TOKEN_PURPOSES = [
 
 export default function AccountSettings() {
   usePageForOneTimeResult();
-  const { user, oauthError, notifications, blockedChefs = [], serverAdmin = false, recipeVisibilityDefault } = useLoaderData<
+  const { user, oauthError, notifications, blockedChefs = [], serverAdmin = false, recipeVisibilityDefault, usageCountsOn = null } = useLoaderData<
     AccountSettingsLoaderData & {
       blockedChefs?: BlockedChefRow[];
       serverAdmin?: boolean;
       recipeVisibilityDefault: RecipeVisibility;
+      usageCountsOn?: boolean | null;
     }
   >();
   useSectionFocus(SETTINGS_SECTIONS);
@@ -912,6 +917,8 @@ export default function AccountSettings() {
         hasPassword={user.hasPassword}
         deleteError={deleteAnswer}
       />
+
+      {usageCountsOn === null ? null : <UsageCountsSwitch initiallyOn={usageCountsOn} />}
       </div>
     </CookbookPage>
   );

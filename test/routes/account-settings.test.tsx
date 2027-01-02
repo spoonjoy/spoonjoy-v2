@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as accountRoute from "~/routes/account.settings";
 import { Toaster } from "~/components/ouro/toast/toaster";
-import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
+import { PAGE_MAY_BE_OLD_MESSAGE, keepPageWhenReloadFails } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
@@ -443,16 +443,22 @@ describe("Account Settings Route", () => {
   });
 
   describe("a self-hosted server's admin", () => {
-    const loadAs = async (env: Record<string, string> | null) => {
+    const loadAs = async (env: Record<string, string> | null, alsoSent = "") => {
       const session = await sessionStorage.getSession();
       session.set("userId", testUserId);
-      const headers = new Headers({ Cookie: (await sessionStorage.commitSession(session)).split(";")[0] });
+      const headers = new Headers({ Cookie: (await sessionStorage.commitSession(session)).split(";")[0] + alsoSent });
       return loader({ request: new UndiciRequest("http://localhost:3000/account/settings", { headers }), context: { cloudflare: { env } }, params: {} } as never);
     };
 
     it("is told so in the loader, which nobody is on spoonjoy.app", async () => {
       expect((await loadAs({ SPOONJOY_SELF_HOSTED: "true" })).serverAdmin).toBe(true);
       expect((await loadAs(null)).serverAdmin).toBe(false);
+    });
+
+    it("has no switch for usage reports to offer, and spoonjoy.app's loader says what this browser chose", async () => {
+      expect((await loadAs({ SPOONJOY_SELF_HOSTED: "true" })).usageCountsOn).toBeNull();
+      expect((await loadAs(null)).usageCountsOn).toBe(true);
+      expect((await loadAs(null, "; sj_usage_counts=off")).usageCountsOn).toBe(false);
     });
 
     it("sees a link to the server's settings, which others don't", async () => {
@@ -471,6 +477,63 @@ describe("Account Settings Route", () => {
       await screen.findByRole("heading", { name: /account settings/i });
       expect(screen.queryByTestId("server-settings-section")).not.toBeInTheDocument();
     });
+  });
+
+  it("ends with the switch for this browser's usage reports, which a self-hosted server leaves out", async () => {
+    const page = (usageCountsOn: boolean | null) => createTestRoutesStub([{
+      path: "/account/settings",
+      Component: AccountSettings,
+      loader: () => ({
+        user: { id: testUserId, email: testUserEmail.toLowerCase(), username: testUsername, hasPassword: true, oauthAccounts: [], passkeys: [] },
+        notifications: { pushSubscribed: false },
+        usageCountsOn,
+      }),
+    }]);
+    const On = page(true);
+    render(<On initialEntries={["/account/settings"]} />);
+    const reports = await screen.findByRole("switch", { name: "Send usage and error reports from this browser" });
+    expect(reports).toBeChecked();
+    expect(screen.getAllByRole("switch").at(-1)).toBe(reports);
+
+    fireEvent.click(reports);
+    expect(reports).not.toBeChecked();
+    expect(document.cookie).toContain("sj_usage_counts=off");
+
+    fireEvent.click(reports);
+    expect(reports).toBeChecked();
+    expect(document.cookie).not.toContain("sj_usage_counts");
+    cleanup();
+
+    const SelfHosted = page(null);
+    render(<SelfHosted initialEntries={["/account/settings"]} />);
+    await screen.findByRole("heading", { name: /account settings/i });
+    expect(screen.queryByRole("switch", { name: /usage and error reports/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the page when it can't load again after the switch for usage reports is turned off", async () => {
+    let loads = 0;
+    const load = async () => {
+      loads += 1;
+      if (loads > 1) throw new TypeError("Failed to fetch");
+      return {
+        user: { id: testUserId, email: testUserEmail.toLowerCase(), username: testUsername, hasPassword: true, oauthAccounts: [], passkeys: [] },
+        notifications: { pushSubscribed: false },
+        usageCountsOn: true,
+      };
+    };
+    const Stub = createTestRoutesStub([{
+      path: "/account/settings",
+      Component: AccountSettings,
+      loader: ({ request }) => keepPageWhenReloadFails({ request, serverLoader: load }),
+      ErrorBoundary: () => <p>Error page</p>,
+    }]);
+    render(<Stub initialEntries={["/account/settings"]} />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Send usage and error reports from this browser" }));
+    await waitFor(() => expect(loads).toBe(2));
+    await act(async () => {});
+    expect(screen.queryByText("Error page")).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Send usage and error reports from this browser" })).not.toBeChecked();
+    document.cookie = "sj_usage_counts=; Max-Age=0; Path=/";
   });
 
   it("shows the cook's default for new recipes, offering public, household and only me", async () => {

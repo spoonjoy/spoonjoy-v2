@@ -1,4 +1,5 @@
 import type { Route } from "./+types/csp-report";
+import { usageCountsOnIn } from "~/domains/platform";
 import { captureEvent, resolvePostHogServerConfig } from "~/lib/analytics-server";
 
 /**
@@ -15,7 +16,7 @@ import { captureEvent, resolvePostHogServerConfig } from "~/lib/analytics-server
  *       [ { "type": "csp-violation", "body": { "blockedURL",
  *         "effectiveDirective", "documentURL", "disposition", … } }, … ]
  *
- * Browsers POST with no app credentials, so this route is intentionally public
+ * Browsers report from signed-out pages too, so this route is intentionally public
  * (never calls `getUserId`). We extract a privacy-safe summary and forward it to
  * PostHog as `spoonjoy.csp_violation`. Reports must never disrupt the browser,
  * so every POST resolves to `204`: malformed / empty / unrecognized bodies are
@@ -144,7 +145,8 @@ export async function action({ request, context }: Route.ActionArgs) {
     return new Response(null, { status: METHOD_NOT_ALLOWED });
   }
 
-  const properties = summarizeReport(await parseReportBody(request));
+  // The browser writes these itself, so the switch that stops its usage and error reports stops them here.
+  const properties = usageCountsOnIn(request.headers.get("Cookie")) ? summarizeReport(await parseReportBody(request)) : null;
   if (properties) {
     const cloudflare = context.cloudflare;
     const ctx = cloudflare?.ctx;

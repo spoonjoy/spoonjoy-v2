@@ -1,7 +1,8 @@
 // Account settings on both devices (spec journey 11), as per-run scratch user 5: rename the
 // account, and see the new username on the chef's recipe and profile while the old profile URL is
 // gone; add a profile photo through the crop dialog, and see it on the kitchen, the recipe and the
-// profile; see an email change refused without the current password; change the password, sign
+// profile; see an email change refused without the current password; stop this browser's usage
+// reports and start them again; change the password, sign
 // out, and sign back in with the new one. Passkeys, OAuth
 // unlinking, API token revocation and notifications are left to their own journeys.
 //
@@ -235,6 +236,24 @@ test.describe("Account settings", () => {
       has: page.getByRole("heading", { level: 1, name: newName, exact: true }),
     });
     await expect(avatarImage(profileHeader, newName)).toHaveAttribute("src", photoUrl);
+
+    // --- Turn this browser's usage and error reports off, and on again.
+    await page.goto(SETTINGS);
+    await waitForHydration(page);
+    const usageReports = page.getByRole("switch", { name: "Send usage and error reports from this browser", exact: true });
+    await expect(usageReports).toBeChecked();
+    await usageReports.click();
+    await expect(usageReports).not.toBeChecked();
+    await verifyAfterReload(async () => {
+      await expect(usageReports).not.toBeChecked();
+    });
+    await waitForHydration(page);
+    await testInfo.attach("usage-reports-off", { body: await page.screenshot(), contentType: "image/png" });
+    await usageReports.click();
+    await expect(usageReports).toBeChecked();
+    await verifyAfterReload(async () => {
+      await expect(usageReports).toBeChecked();
+    });
 
     // --- Change the password.
     await page.goto(SETTINGS);

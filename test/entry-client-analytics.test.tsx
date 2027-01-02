@@ -53,6 +53,7 @@ afterEach(() => {
   vi.resetModules();
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
+  document.cookie = "sj_usage_counts=; Path=/; Max-Age=0";
 });
 
 describe("client PostHog bootstrap", () => {
@@ -114,6 +115,16 @@ describe("client PostHog bootstrap", () => {
     const off = await importEntryClientWithEnv({ VITE_POSTHOG_KEY: "ph_test_key", VITE_POSTHOG_DISABLED: "yes" });
     (await import("~/lib/ouro/action-reports")).startActionReport("recipe-save")("worked");
     expect(off.posthog.capture).not.toHaveBeenCalled();
+  });
+
+  it("never starts PostHog or reports an action in a browser with usage reports turned off", async () => {
+    document.cookie = "sj_usage_counts=off; Path=/";
+    const result = await importEntryClientWithEnv({ VITE_POSTHOG_KEY: "ph_test_key", VITE_POSTHOG_DISABLED: "" });
+    (await import("~/lib/ouro/action-reports")).startActionReport("recipe-save")("worked");
+
+    expect(result.posthog.init).not.toHaveBeenCalled();
+    expect(result.posthog.capture).not.toHaveBeenCalled();
+    expect(result.hydrateRoot).toHaveBeenCalledWith(document, expect.anything());
   });
 
   it("takes an invited person's address out of the link before PostHog starts, and keeps it for the page", async () => {

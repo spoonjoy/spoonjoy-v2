@@ -12,7 +12,7 @@ import { getDb } from "../app/lib/db.server";
 import { tellAndroidList } from "../app/lib/android-launch.server";
 import { SPOONJOY_APP } from "../app/lib/app-store";
 import type { ListDatabase } from "get-the-app";
-import { jobRegistry, type Jobs } from "../app/domains/platform";
+import { jobRegistry, renewUsageCountsOff, type Jobs } from "../app/domains/platform";
 import { deleteUnusedAppAttestKeys } from "../app/lib/app-attest.server";
 import { deleteExpiredIdempotencyKeys } from "../app/lib/api-idempotency.server";
 import { cloudflarePlatform, consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
@@ -356,7 +356,9 @@ async function handleFetch(request: Request, env: CloudflareEnvironment, ctx: Ex
       cloudflare: { env, ctx, timeZone: (request as Request & { cf?: { timezone?: string } }).cf?.timezone },
       nonce,
     });
-    return finalizeResponse(request, response, env, nonce);
+    const page = finalizeResponse(request, response, env, nonce);
+    renewUsageCountsOff(request, page);
+    return page;
   } catch (error) {
     // Outer catch: errors that escaped React Router's onError (e.g. thrown
     // before the response stream started, or from a non-route boundary).
